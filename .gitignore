@@ -1,8 +1,20 @@
+# Web / Environment / Secrets
 node_modules/
 build/
 dist/
 coverage/
-.DS_Store
 *.log
 .env*
 !.env.example
+
+# Android / Gradle build outputs & secrets
+android-app/.gradle/
+android-app/**/build/
+android-app/local.properties
+android-app/dist-artifacts/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+.DS_Store
