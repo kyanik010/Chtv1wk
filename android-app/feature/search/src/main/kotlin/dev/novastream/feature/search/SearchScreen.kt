@@ -95,17 +95,17 @@ fun SearchScreen(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        val empty = result.channels.isEmpty() && result.movies.isEmpty() && result.series.isEmpty() && epgResults.isEmpty()
+        val empty = result.liveChannels.isEmpty() && result.movies.isEmpty() && result.series.isEmpty() && epgResults.isEmpty()
         when {
             query.trim().length < 2 -> EmptyStateView(stringResource(DsR.string.nav_search), stringResource(DsR.string.search_empty))
             empty -> EmptyStateView(stringResource(DsR.string.search_no_results), query)
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (result.channels.isNotEmpty()) {
+                if (result.liveChannels.isNotEmpty()) {
                     item("s_live") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             ChillioSectionHeader(stringResource(DsR.string.nav_live), iconRes = DsR.drawable.ic_broadcast_bold)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(result.channels, key = { "${it.serverId}_${it.id}" }) { ch ->
+                                items(result.liveChannels, key = { "${it.serverId}_${it.id}" }) { ch ->
                                     ChillioFocusCard(
                                         onClick = { onPlay(PlaybackRequest("live_${ch.serverId}_${ch.id}", MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true)) },
                                         modifier = Modifier.width(190.dp).height(64.dp),
