@@ -68,7 +68,7 @@
 - `core:network` (Xtream Codes, M3U/M3U8, XMLTV, WebDAV, FTP) — **بدون تعديل**
 - `core:player-api`, `core:player-media3`, `core:player-mpv` — **بدون تعديل**
 - `data:accounts`, `data:epg`, `data:metadata`, `data:profiles` — **بدون تعديل**
-- `feature:player/PlayerScreen.kt` (853 سطراً — Media3 + LivePlayerGuideDrawer + Multi-View + الإيماءات) — **تم الحفاظ عليه بالكامل** مع توافق كامل عبر `LocalNovaExtendedColors` alias.
+- `feature:player/PlayerScreen.kt` (837 سطراً — Media3 + LivePlayerGuideDrawer + Multi-View + الإيماءات) — **تم الحفاظ على المحرك بالكامل** واستُبدلت جميع أيقونات Material الافتراضية بأيقونات **Chillio Phosphor المفكّكة (15 مرجعاً)** وأزرار `#1AFFFFFF` الزجاجية في Commit `f2de895` (`Icons.Rounded` المتبقية في التطبيق كله = **0**).
 
 ---
 
