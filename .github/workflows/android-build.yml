@@ -66,11 +66,15 @@ jobs:
 
       - name: Run unit tests, Lint, Debug/Release APKs & AAB
         env:
+          GRADLE_OPTS: "-Xmx4096m -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle -p android-app --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
+            -Dkotlin.daemon.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=1024m" \
+            -Pkotlin.compiler.execution.strategy=daemon \
             testDebugUnitTest \
             :app:lintDebug \
             :app:assembleDebug \
