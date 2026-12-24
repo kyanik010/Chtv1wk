@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.novastream.core.common.DeviceProfile
+import dev.novastream.core.common.EffectiveInputMode
+import dev.novastream.core.common.LandscapeWidthClass
 import dev.novastream.core.model.AppLanguage
 import dev.novastream.core.model.AppTheme
 
@@ -218,6 +220,9 @@ private val GoldmemberBundle = chillioPalette(
 
 val LocalChillioExtendedColors = staticCompositionLocalOf { BlurishBundle.extended }
 val LocalNovaExtendedColors = LocalChillioExtendedColors
+val LocalDeviceProfile = staticCompositionLocalOf {
+    DeviceProfile(false, true, 915, LandscapeWidthClass.MEDIUM, EffectiveInputMode.TOUCH, false)
+}
 
 // Original Chillio Latin font families (res/font/quicksand_*.ttf & nunito_*.ttf)
 private val QuicksandFamily = FontFamily(

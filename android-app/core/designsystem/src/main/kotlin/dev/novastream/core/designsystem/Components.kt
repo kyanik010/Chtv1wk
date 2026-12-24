@@ -366,17 +366,13 @@ fun ChillioDrawerSplitView(
     )
     Row(modifier = modifier.fillMaxSize()) {
         if (animatedWidth > 1.dp) {
-            Box(
-                modifier = Modifier
-                    .width(animatedWidth)
-                    .fillMaxHeight()
-                    .background(extended.cardElevated.copy(alpha = 0.85f))
-                    .border(BorderStroke(1.dp, extended.glassBorder)),
-            ) {
-                AnimatedVisibility(visible = drawerOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) {
-                    Box(modifier = Modifier.fillMaxSize(), content = drawerContent)
-                }
-            }
+            ChillioDrawerPanel(
+                drawerOpen = drawerOpen,
+                width = animatedWidth,
+                backgroundColor = extended.cardElevated.copy(alpha = 0.85f),
+                borderColor = extended.glassBorder,
+                drawerContent = drawerContent,
+            )
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight(), content = mainContent)
     }
@@ -746,6 +742,31 @@ fun ChillioPlaceholderBox(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun ChillioDrawerPanel(
+    drawerOpen: Boolean,
+    width: Dp,
+    backgroundColor: Color,
+    borderColor: Color,
+    drawerContent: @Composable BoxScope.() -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .fillMaxHeight()
+            .background(backgroundColor)
+            .border(BorderStroke(1.dp, borderColor)),
+    ) {
+        AnimatedVisibility(
+            visible = drawerOpen,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(100)),
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), content = drawerContent)
         }
     }
 }
