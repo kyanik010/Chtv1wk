@@ -41,7 +41,7 @@ import dev.novastream.core.model.EpgProgram
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
 import dev.novastream.data.epg.EpgRepository
-import dev.novastream.data.metadata.LocalSearchResult
+import dev.novastream.data.metadata.UnifiedSearchResult
 import dev.novastream.data.metadata.MetadataRepository
 import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.delay
@@ -62,13 +62,13 @@ fun SearchScreen(
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     var query by remember { mutableStateOf("") }
-    var result by remember { mutableStateOf(LocalSearchResult()) }
+    var result by remember { mutableStateOf(UnifiedSearchResult()) }
     var epgResults by remember { mutableStateOf<List<EpgProgram>>(emptyList()) }
 
     LaunchedEffect(query, prefs.hideAdultContent) {
         val trimmed = query.trim()
         if (trimmed.length < 2) {
-            result = LocalSearchResult()
+            result = UnifiedSearchResult()
             epgResults = emptyList()
             return@LaunchedEffect
         }

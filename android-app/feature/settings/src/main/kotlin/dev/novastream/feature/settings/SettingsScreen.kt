@@ -264,14 +264,14 @@ fun SettingsScreen(
                                 ChillioGlassPill(stringResource(DsR.string.action_sync)) {
                                     scope.launch {
                                         val res = accountRepository.syncAccount(account)
-                                        statusBanner = if (res is AppResult.Success) "Synced ${account.nickname}" else (res as AppResult.Error).message
+                                        statusBanner = when (res) { is AppResult.Success -> "Synced ${account.nickname}"; is AppResult.Error -> res.message; AppResult.Loading -> null }
                                     }
                                 }
                                 if (!account.epgUrl.isNullOrBlank()) {
                                     ChillioGlassPill("EPG") {
                                         scope.launch {
                                             val r = epgRepository.refreshFromXmltv(account.id, account.epgUrl.orEmpty())
-                                            statusBanner = if (r is AppResult.Success) "EPG loaded: ${r.value}" else (r as AppResult.Error).message
+                                            statusBanner = when (r) { is AppResult.Success -> "EPG loaded: ${r.data}"; is AppResult.Error -> r.message; AppResult.Loading -> null }
                                         }
                                     }
                                 }

@@ -436,8 +436,8 @@ fun AddAccountScreen(
                                 when (res) {
                                     is AppResult.Success -> {
                                         profileRepository.updatePreferences { it.copy(onboardingCompleted = true) }
-                                        res.value.epgUrl?.let { epg ->
-                                            runCatching { epgRepository.refreshFromXmltv(res.value.id, epg) }
+                                        res.data.epgUrl?.let { epg ->
+                                            runCatching { epgRepository.refreshFromXmltv(res.data.id, epg) }
                                         }
                                         saving = false
                                         onDone()
@@ -447,6 +447,7 @@ fun AddAccountScreen(
                                         isError = true
                                         statusMessage = res.message
                                     }
+                                    AppResult.Loading -> Unit
                                 }
                             }
                         },
