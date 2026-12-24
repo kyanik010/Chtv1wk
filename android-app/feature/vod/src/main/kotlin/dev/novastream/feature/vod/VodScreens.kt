@@ -1,14 +1,20 @@
 package dev.novastream.feature.vod
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,24 +23,22 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,20 +46,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.novastream.core.designsystem.ChillioFocusCard
+import dev.novastream.core.designsystem.ChillioGlassPill
+import dev.novastream.core.designsystem.ChillioPlaceholderBox
+import dev.novastream.core.designsystem.ChillioRatingBadge
+import dev.novastream.core.designsystem.ChillioSectionHeader
 import dev.novastream.core.designsystem.EmptyStateView
-import dev.novastream.core.designsystem.FocusableCard
+import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
-import dev.novastream.core.designsystem.RatingPill
-import dev.novastream.core.designsystem.StreamingProviderChip
 import dev.novastream.core.designsystem.adaptiveLandscapePadding
 import dev.novastream.core.model.AppPreferences
 import dev.novastream.core.model.CategoryMediaType
+import dev.novastream.core.model.MediaDetailsStylePreference
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.MediaSortOrder
 import dev.novastream.core.model.PlaybackRequest
@@ -66,144 +78,393 @@ import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.launch
 
 @Composable
-fun MoviesScreen(accountRepository: AccountRepository, profileRepository: ProfileRepository, onOpenMovieDetail: (Long, String) -> Unit) {
+fun MoviesScreen(
+    accountRepository: AccountRepository,
+    profileRepository: ProfileRepository,
+    onOpenMovieDetail: (Long, String) -> Unit,
+) {
+    val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val categories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
     val allMovies by accountRepository.observeMovies().collectAsState(initial = emptyList())
-    var selectedCat by remember { mutableStateOf("ALL") }
-    var sort by remember { mutableStateOf(MediaSortOrder.PROVIDER) }
+    var selectedCat by remember { mutableStateOf<String?>(null) }
+    var sort by remember { mutableStateOf(prefs.defaultSortOrder) }
+
     val movies = remember(allMovies, selectedCat, sort) {
-        val filtered = if (selectedCat == "ALL") allMovies else allMovies.filter { it.categoryId == selectedCat }
+        val f = if (selectedCat == null) allMovies else allMovies.filter { it.categoryId == selectedCat }
         when (sort) {
-            MediaSortOrder.ALPHABETICAL -> filtered.sortedBy { it.name.lowercase() }
-            MediaSortOrder.DATE_ADDED -> filtered.sortedByDescending { it.addedEpochMs }
-            MediaSortOrder.RATING -> filtered.sortedByDescending { it.rating ?: 0.0 }
-            else -> filtered
+            MediaSortOrder.ALPHABETICAL -> f.sortedBy { it.name.lowercase() }
+            MediaSortOrder.DATE_ADDED -> f.sortedByDescending { it.addedEpochMs }
+            MediaSortOrder.DATE_RELEASED -> f.sortedByDescending { it.year ?: 0 }
+            MediaSortOrder.RATING -> f.sortedByDescending { it.rating ?: 0.0 }
+            MediaSortOrder.PROVIDER -> f
         }
     }
-    Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(DsR.string.vod_movies_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        CategoryFilterStrip(categories.map { it.id to it.name }, selectedCat) { selectedCat = it }
-        SortSelectorRow(sort) { sort = it }
-        if (movies.isEmpty()) EmptyStateView(stringResource(DsR.string.vod_empty), stringResource(DsR.string.home_empty_subtitle), modifier = Modifier.weight(1f))
-        else LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 140.dp), modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(movies, key = { "${it.serverId}_${it.id}" }) { mv ->
-                PosterGridCard(mv.name, mv.posterUrl, mv.rating?.let { "★ $it" }.orEmpty()) { onOpenMovieDetail(mv.serverId, mv.id) }
+
+    Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ChillioSectionHeader(stringResource(DsR.string.vod_movies_title), iconRes = DsR.drawable.ic_play_fill)
+        VodFilterBar(
+            categories = categories.map { it.id to it.name },
+            selectedCat = selectedCat,
+            onSelectCat = { selectedCat = it },
+            sort = sort,
+            onSelectSort = { sort = it },
+        )
+        if (movies.isEmpty()) {
+            EmptyStateView(stringResource(DsR.string.vod_empty), stringResource(DsR.string.home_empty_subtitle))
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 140.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(movies, key = { "${it.serverId}_${it.id}" }) { m ->
+                    ChillioPosterTile(
+                        title = m.name,
+                        posterUrl = m.posterUrl,
+                        year = m.year?.toString(),
+                        rating = m.rating,
+                        showTitles = prefs.posterLayout.showTitles,
+                        showYear = prefs.posterLayout.showYear,
+                        onClick = { onOpenMovieDetail(m.serverId, m.id) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun SeriesScreen(accountRepository: AccountRepository, profileRepository: ProfileRepository, onOpenSeriesDetail: (Long, String) -> Unit) {
+fun SeriesScreen(
+    accountRepository: AccountRepository,
+    profileRepository: ProfileRepository,
+    onOpenSeriesDetail: (Long, String) -> Unit,
+) {
+    val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val categories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
     val allSeries by accountRepository.observeSeries().collectAsState(initial = emptyList())
-    var selectedCat by remember { mutableStateOf("ALL") }
-    var sort by remember { mutableStateOf(MediaSortOrder.PROVIDER) }
-    val series = remember(allSeries, selectedCat, sort) {
-        val filtered = if (selectedCat == "ALL") allSeries else allSeries.filter { it.categoryId == selectedCat }
+    var selectedCat by remember { mutableStateOf<String?>(null) }
+    var sort by remember { mutableStateOf(prefs.defaultSortOrder) }
+
+    val seriesList = remember(allSeries, selectedCat, sort) {
+        val f = if (selectedCat == null) allSeries else allSeries.filter { it.categoryId == selectedCat }
         when (sort) {
-            MediaSortOrder.ALPHABETICAL -> filtered.sortedBy { it.name.lowercase() }
-            MediaSortOrder.DATE_ADDED -> filtered.sortedByDescending { it.lastModifiedEpochMs }
-            MediaSortOrder.RATING -> filtered.sortedByDescending { it.rating ?: 0.0 }
-            else -> filtered
+            MediaSortOrder.ALPHABETICAL -> f.sortedBy { it.name.lowercase() }
+            MediaSortOrder.DATE_ADDED -> f.sortedByDescending { it.lastModifiedEpochMs }
+            MediaSortOrder.DATE_RELEASED -> f.sortedByDescending { it.airYear }
+            MediaSortOrder.RATING -> f.sortedByDescending { it.rating ?: 0.0 }
+            MediaSortOrder.PROVIDER -> f
         }
     }
-    Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(DsR.string.vod_series_title), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        CategoryFilterStrip(categories.map { it.id to it.name }, selectedCat) { selectedCat = it }
-        SortSelectorRow(sort) { sort = it }
-        if (series.isEmpty()) EmptyStateView(stringResource(DsR.string.vod_empty), stringResource(DsR.string.home_empty_subtitle), modifier = Modifier.weight(1f))
-        else LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 140.dp), modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(series, key = { "${it.serverId}_${it.id}" }) { sr ->
-                PosterGridCard(sr.name, sr.posterUrl, sr.airYear) { onOpenSeriesDetail(sr.serverId, sr.id) }
+
+    Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ChillioSectionHeader(stringResource(DsR.string.vod_series_title), iconRes = DsR.drawable.ic_television_bold)
+        VodFilterBar(
+            categories = categories.map { it.id to it.name },
+            selectedCat = selectedCat,
+            onSelectCat = { selectedCat = it },
+            sort = sort,
+            onSelectSort = { sort = it },
+        )
+        if (seriesList.isEmpty()) {
+            EmptyStateView(stringResource(DsR.string.vod_empty), stringResource(DsR.string.home_empty_subtitle))
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 140.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(seriesList, key = { "${it.serverId}_${it.id}" }) { s ->
+                    ChillioPosterTile(
+                        title = s.name,
+                        posterUrl = s.posterUrl,
+                        year = s.airYear.ifBlank { null },
+                        rating = s.rating,
+                        showTitles = prefs.posterLayout.showTitles,
+                        showYear = prefs.posterLayout.showYear,
+                        onClick = { onOpenSeriesDetail(s.serverId, s.id) },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun MovieDetailScreen(serverId: Long, movieId: String, accountRepository: AccountRepository, profileRepository: ProfileRepository, onBack: () -> Unit, onPlay: (PlaybackRequest) -> Unit) {
+private fun VodFilterBar(
+    categories: List<Pair<String, String>>,
+    selectedCat: String?,
+    onSelectCat: (String?) -> Unit,
+    sort: MediaSortOrder,
+    onSelectSort: (MediaSortOrder) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item("all") {
+                ChillioGlassPill(stringResource(DsR.string.vod_filter_all), selected = selectedCat == null, onClick = { onSelectCat(null) })
+            }
+            items(categories, key = { it.first }) { (id, name) ->
+                ChillioGlassPill(name, selected = selectedCat == id, onClick = { onSelectCat(id) })
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { ChillioGlassPill(stringResource(DsR.string.vod_sort_provider), selected = sort == MediaSortOrder.PROVIDER, onClick = { onSelectSort(MediaSortOrder.PROVIDER) }) }
+            item { ChillioGlassPill(stringResource(DsR.string.vod_sort_alpha), selected = sort == MediaSortOrder.ALPHABETICAL, onClick = { onSelectSort(MediaSortOrder.ALPHABETICAL) }) }
+            item { ChillioGlassPill(stringResource(DsR.string.vod_sort_recent), selected = sort == MediaSortOrder.DATE_ADDED, onClick = { onSelectSort(MediaSortOrder.DATE_ADDED) }) }
+            item { ChillioGlassPill(stringResource(DsR.string.vod_sort_rating), selected = sort == MediaSortOrder.RATING, onClick = { onSelectSort(MediaSortOrder.RATING) }) }
+        }
+    }
+}
+
+@Composable
+private fun ChillioPosterTile(
+    title: String,
+    posterUrl: String?,
+    year: String?,
+    rating: Double?,
+    showTitles: Boolean,
+    showYear: Boolean,
+    onClick: () -> Unit,
+) {
+    val extended = LocalChillioExtendedColors.current
+    ChillioFocusCard(onClick = onClick, contentPadding = 6.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))) {
+                if (!posterUrl.isNullOrBlank()) {
+                    AsyncImage(model = posterUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    ChillioPlaceholderBox(title)
+                }
+                if (rating != null && rating > 0.0) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                    ) {
+                        Text(
+                            String.format("%.1f", rating),
+                            color = extended.ratingGold,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            if (showTitles) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = Color.White)
+            }
+            if (showYear && !year.isNullOrBlank()) {
+                Text(year, style = MaterialTheme.typography.labelSmall, color = extended.mutedText)
+            }
+        }
+    }
+}
+
+@Composable
+fun MovieDetailScreen(
+    serverId: Long,
+    movieId: String,
+    accountRepository: AccountRepository,
+    profileRepository: ProfileRepository,
+    onBack: () -> Unit,
+    onPlay: (PlaybackRequest) -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
-    val activeProfileId = prefs.activeProfileId ?: "default_profile"
-    var movie by remember(serverId, movieId) { mutableStateOf<VodMovie?>(null) }
-    LaunchedEffect(serverId, movieId) { movie = accountRepository.getMovie(serverId, movieId) }
-    val item = movie ?: return
-    val key = "movie_${item.serverId}_${item.id}"
-    val isFav = favorites.any { it.profileId == activeProfileId && it.itemKey == key }
+    var movie by remember { mutableStateOf<VodMovie?>(null) }
+    var showExternalPicker by remember { mutableStateOf(false) }
 
-    Row(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        AsyncImage(item.posterUrl, item.name, contentScale = ContentScale.Crop, modifier = Modifier.width(240.dp).fillMaxHeight(0.92f).clip(RoundedCornerShape(14.dp)))
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            IconButton(onClick = onBack, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(DsR.string.action_back))
-            }
-            Text(item.name, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (item.rating != null) RatingPill("IMDb", "${item.rating}")
-                if (item.year != null) Text("${item.year}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (item.genre.isNotBlank()) Text(item.genre, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (item.overview.isNotBlank()) Text(item.overview, style = MaterialTheme.typography.bodyLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { onPlay(PlaybackRequest(key, MediaItemType.MOVIE, item.name, url = item.playbackUrl, posterUrl = item.posterUrl, isLive = false)) }, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(DsR.string.action_play))
+    LaunchedEffect(serverId, movieId) { movie = accountRepository.getMovie(serverId, movieId) }
+    val m = movie ?: return
+
+    val itemKey = "movie_${m.serverId}_${m.id}"
+    val isFav = favorites.any { it.itemKey == itemKey }
+    val isImmersive = prefs.mediaDetailsStyle == MediaDetailsStylePreference.IMMERSIVE
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (isImmersive && (!m.backdropUrl.isNullOrBlank() || !m.posterUrl.isNullOrBlank())) {
+            AsyncImage(
+                model = m.backdropUrl ?: m.posterUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.horizontalGradient(listOf(extended.baseBackground.copy(alpha = 0.96f), extended.baseBackground.copy(alpha = 0.78f), extended.baseBackground.copy(alpha = 0.4f))),
+                ),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.width(190.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(16.dp))) {
+                if (!m.posterUrl.isNullOrBlank()) {
+                    AsyncImage(model = m.posterUrl, contentDescription = m.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    ChillioPlaceholderBox(m.name)
                 }
-                OutlinedButton(onClick = { scope.launch { profileRepository.toggleFavorite(activeProfileId, key, MediaItemType.MOVIE, item.name, item.posterUrl, item.playbackUrl) } }, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
-                    Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(if (isFav) DsR.string.action_unfavorite else DsR.string.action_favorite))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(m.name, style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    m.rating?.let { ChillioRatingBadge("tmdb", String.format("%.1f", it)) }
+                    m.year?.let { ChillioGlassPill(it.toString()) }
+                    if (m.genre.isNotBlank()) ChillioGlassPill(m.genre)
+                }
+                if (m.overview.isNotBlank()) {
+                    Text(m.overview, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f), maxLines = 5, overflow = TextOverflow.Ellipsis)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    Button(
+                        onClick = { onPlay(PlaybackRequest(itemKey, MediaItemType.MOVIE, m.name, url = m.playbackUrl, posterUrl = m.posterUrl)) },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        modifier = Modifier.sizeIn(minHeight = 46.dp),
+                    ) {
+                        Icon(painterResource(DsR.drawable.ic_play_fill), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(DsR.string.action_play), fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                profileRepository.toggleFavorite(prefs.activeProfileId ?: "default_profile", itemKey, MediaItemType.MOVIE, m.name, m.posterUrl, m.playbackUrl)
+                            }
+                        },
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, extended.glassBorder),
+                        modifier = Modifier.sizeIn(minHeight = 46.dp),
+                    ) {
+                        Icon(painterResource(if (isFav) DsR.drawable.ic_heart_fill else DsR.drawable.ic_heart_regular), contentDescription = null, tint = if (isFav) extended.brandPink else Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (isFav) DsR.string.action_unfavorite else DsR.string.action_favorite), color = Color.White)
+                    }
+                    ChillioGlassPill(
+                        label = stringResource(DsR.string.action_play_external),
+                        iconRes = DsR.drawable.ic_frame_corners_bold,
+                        onClick = { showExternalPicker = true },
+                    )
+                    ChillioGlassPill(label = stringResource(DsR.string.action_back), iconRes = DsR.drawable.ic_arrow_left_bold, onClick = onBack)
                 }
             }
         }
+    }
+
+    if (showExternalPicker) {
+        ExternalPlaybackDialog(
+            url = m.playbackUrl,
+            title = m.name,
+            onDismiss = { showExternalPicker = false },
+            onLaunchPackage = { pkg ->
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(Uri.parse(m.playbackUrl), "video/*")
+                        if (pkg != null) setPackage(pkg)
+                        putExtra("title", m.name)
+                    }
+                    context.startActivity(intent)
+                }
+                showExternalPicker = false
+            },
+        )
     }
 }
 
 @Composable
-fun SeriesDetailScreen(serverId: Long, seriesId: String, accountRepository: AccountRepository, profileRepository: ProfileRepository, onBack: () -> Unit, onPlay: (PlaybackRequest) -> Unit) {
+fun SeriesDetailScreen(
+    serverId: Long,
+    seriesId: String,
+    accountRepository: AccountRepository,
+    profileRepository: ProfileRepository,
+    onBack: () -> Unit,
+    onPlay: (PlaybackRequest) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val extended = LocalChillioExtendedColors.current
+    val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
     val episodes by accountRepository.observeSeriesEpisodes(serverId, seriesId).collectAsState(initial = emptyList())
-    var series by remember(serverId, seriesId) { mutableStateOf<VodSeries?>(null) }
-    var selectedSeason by remember { mutableStateOf(1) }
-    LaunchedEffect(serverId, seriesId, accounts.size) {
+    val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
+    var series by remember { mutableStateOf<VodSeries?>(null) }
+    var selectedSeason by remember { mutableIntStateOf(1) }
+
+    LaunchedEffect(serverId, seriesId) {
         series = accountRepository.getSeries(serverId, seriesId)
-        val firstAcct = accounts.firstOrNull()
-        if (firstAcct != null && episodes.isEmpty()) {
-            accountRepository.fetchAndCacheSeriesEpisodes(firstAcct, serverId, seriesId)
+        val acct = accounts.firstOrNull()
+        if (acct != null && episodes.isEmpty()) {
+            runCatching { accountRepository.fetchAndCacheSeriesEpisodes(acct, serverId, seriesId) }
         }
     }
-    val item = series ?: return
+    val sr = series ?: return
     val seasons = remember(episodes) { episodes.map { it.seasonNumber }.distinct().sorted().ifEmpty { listOf(1) } }
     val seasonEps = remember(episodes, selectedSeason) { episodes.filter { it.seasonNumber == selectedSeason } }
+    val itemKey = "series_${sr.serverId}_${sr.id}"
+    val isFav = favorites.any { it.itemKey == itemKey }
 
-    Row(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(modifier = Modifier.width(240.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconButton(onClick = onBack, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(DsR.string.action_back))
+    LazyColumn(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item("hdr") {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.width(150.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp))) {
+                    if (!sr.posterUrl.isNullOrBlank()) {
+                        AsyncImage(model = sr.posterUrl, contentDescription = sr.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    } else {
+                        ChillioPlaceholderBox(sr.name)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(sr.name, style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        sr.rating?.let { ChillioRatingBadge("tmdb", String.format("%.1f", it)) }
+                        if (sr.airYear.isNotBlank()) ChillioGlassPill(sr.airYear)
+                        if (sr.genre.isNotBlank()) ChillioGlassPill(sr.genre)
+                    }
+                    if (sr.overview.isNotBlank()) {
+                        Text(sr.overview, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ChillioGlassPill(
+                            label = stringResource(if (isFav) DsR.string.action_unfavorite else DsR.string.action_favorite),
+                            iconRes = if (isFav) DsR.drawable.ic_heart_fill else DsR.drawable.ic_heart_regular,
+                            selected = isFav,
+                            onClick = {
+                                scope.launch {
+                                    profileRepository.toggleFavorite(prefs.activeProfileId ?: "default_profile", itemKey, MediaItemType.SERIES, sr.name, sr.posterUrl, null)
+                                }
+                            },
+                        )
+                        ChillioGlassPill(label = stringResource(DsR.string.action_back), iconRes = DsR.drawable.ic_arrow_left_bold, onClick = onBack)
+                    }
+                }
             }
-            AsyncImage(item.posterUrl, item.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(12.dp)))
-            Text(item.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (item.overview.isNotBlank()) Text(item.overview, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        item("seasons") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(seasons) { sn -> StreamingProviderChip("${stringResource(DsR.string.vod_seasons)} $sn", selected = selectedSeason == sn) { selectedSeason = sn } }
+                items(seasons) { sNum ->
+                    ChillioGlassPill("S$sNum", selected = selectedSeason == sNum, onClick = { selectedSeason = sNum })
+                }
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                items(seasonEps, key = { it.id }) { ep ->
-                    FocusableCard(
-                        onClick = { onPlay(PlaybackRequest("ep_${ep.serverId}_${ep.id}", MediaItemType.EPISODE, "${item.name} · S${ep.seasonNumber}E${ep.episodeNumber}", subtitle = ep.title, url = ep.playbackUrl, posterUrl = ep.stillUrl ?: item.posterUrl, isLive = false)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("E${ep.episodeNumber} · ${ep.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                if (ep.overview.isNotBlank()) Text(ep.overview, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(DsR.string.action_play), tint = MaterialTheme.colorScheme.primary)
+        }
+        items(seasonEps, key = { it.id }) { ep ->
+            ChillioFocusCard(
+                onClick = {
+                    onPlay(PlaybackRequest("ep_${ep.serverId}_${ep.id}", MediaItemType.EPISODE, "${sr.name} • S${ep.seasonNumber}E${ep.episodeNumber}", subtitle = ep.title, url = ep.playbackUrl, posterUrl = ep.stillUrl ?: sr.posterUrl))
+                },
+                contentPadding = 12.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(painterResource(DsR.drawable.ic_play_fill), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("E${ep.episodeNumber} — ${ep.title}", style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        if (ep.overview.isNotBlank()) {
+                            Text(ep.overview, style = MaterialTheme.typography.bodySmall, color = extended.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -212,32 +473,42 @@ fun SeriesDetailScreen(serverId: Long, seriesId: String, accountRepository: Acco
     }
 }
 
+/**
+ * Restored Chillio ExternalPlaybackScreen chooser (VLC / MX Player / Just Player / mpv-android).
+ */
 @Composable
-private fun CategoryFilterStrip(categories: List<Pair<String, String>>, selectedId: String, onSelect: (String) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { StreamingProviderChip(stringResource(DsR.string.vod_filter_all), selected = selectedId == "ALL") { onSelect("ALL") } }
-        items(categories, key = { it.first }) { (id, name) -> StreamingProviderChip(name, selected = selectedId == id) { onSelect(id) } }
-    }
-}
-
-@Composable
-private fun SortSelectorRow(selected: MediaSortOrder, onSelect: (MediaSortOrder) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { StreamingProviderChip(stringResource(DsR.string.vod_sort_provider), selected = selected == MediaSortOrder.PROVIDER) { onSelect(MediaSortOrder.PROVIDER) } }
-        item { StreamingProviderChip(stringResource(DsR.string.vod_sort_alpha), selected = selected == MediaSortOrder.ALPHABETICAL) { onSelect(MediaSortOrder.ALPHABETICAL) } }
-        item { StreamingProviderChip(stringResource(DsR.string.vod_sort_recent), selected = selected == MediaSortOrder.DATE_ADDED) { onSelect(MediaSortOrder.DATE_ADDED) } }
-        item { StreamingProviderChip(stringResource(DsR.string.vod_sort_rating), selected = selected == MediaSortOrder.RATING) { onSelect(MediaSortOrder.RATING) } }
-    }
-}
-
-@Composable
-private fun PosterGridCard(title: String, posterUrl: String?, metaText: String, onClick: () -> Unit) {
-    FocusableCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            AsyncImage(posterUrl, title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(175.dp).clip(RoundedCornerShape(8.dp)))
-            Spacer(Modifier.height(6.dp))
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-            if (metaText.isNotBlank()) Text(metaText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-    }
+private fun ExternalPlaybackDialog(
+    url: String,
+    title: String,
+    onDismiss: () -> Unit,
+    onLaunchPackage: (String?) -> Unit,
+) {
+    val extended = LocalChillioExtendedColors.current
+    val players = listOf(
+        DsR.string.external_player_vlc to "org.videolan.vlc",
+        DsR.string.external_player_mx to "com.mxtech.videoplayer.ad",
+        DsR.string.external_player_just to "com.brouken.player",
+        DsR.string.external_player_mpv to "is.xyz.mpv",
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = extended.cardElevated,
+        title = { Text(stringResource(DsR.string.external_player_title), color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, style = MaterialTheme.typography.labelLarge, color = extended.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                players.forEach { (labelRes, pkg) ->
+                    ChillioFocusCard(onClick = { onLaunchPackage(pkg) }, contentPadding = 10.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(labelRes), color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    }
+                }
+                ChillioFocusCard(onClick = { onLaunchPackage(null) }, contentPadding = 10.dp, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(DsR.string.action_play_external), color = extended.mutedText, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(DsR.string.action_close), color = Color.White) }
+        },
+    )
 }

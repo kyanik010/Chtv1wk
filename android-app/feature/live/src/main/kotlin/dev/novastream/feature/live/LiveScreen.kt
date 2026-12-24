@@ -1,27 +1,29 @@
 package dev.novastream.feature.live
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -33,15 +35,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.novastream.core.designsystem.ChillioDrawerSplitView
+import dev.novastream.core.designsystem.ChillioFocusCard
+import dev.novastream.core.designsystem.ChillioGlassPill
+import dev.novastream.core.designsystem.ChillioPlaceholderBox
+import dev.novastream.core.designsystem.ChillioSectionHeader
 import dev.novastream.core.designsystem.EmptyStateView
-import dev.novastream.core.designsystem.FocusableCard
+import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
-import dev.novastream.core.designsystem.adaptiveLandscapePadding
 import dev.novastream.core.model.AppPreferences
 import dev.novastream.core.model.CategoryMediaType
 import dev.novastream.core.model.MediaItemType
@@ -50,55 +59,227 @@ import dev.novastream.data.accounts.AccountRepository
 import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.launch
 
+/**
+ * Restored Chillio LiveScreen using ChillioDrawerSplitView
+ * ("DrawerSplitView drawer enter", "LiveScreen navigate to drawer", "LiveScreen restore focus").
+ * Sections: All Live Streams, 4K HDR, Favorites, IPTV Categories.
+ */
 @Composable
-fun LiveScreen(accountRepository: AccountRepository, profileRepository: ProfileRepository, onPlay: (PlaybackRequest) -> Unit) {
+fun LiveScreen(
+    accountRepository: AccountRepository,
+    profileRepository: ProfileRepository,
+    onPlay: (PlaybackRequest) -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val categories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
-    var selectedCat by remember { mutableStateOf("ALL") }
-    val activeProfileId = prefs.activeProfileId ?: "default_profile"
-    val favKeys = remember(favorites, activeProfileId) { favorites.filter { it.profileId == activeProfileId }.map { it.itemKey }.toSet() }
-    val channels by accountRepository.observeLiveChannels(if (selectedCat == "FAV") "ALL" else selectedCat, prefs.hideAdultContent).collectAsState(initial = emptyList())
-    val visible = remember(channels, selectedCat, favKeys) { if (selectedCat == "FAV") channels.filter { "live_${it.serverId}_${it.id}" in favKeys } else channels }
 
-    Row(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        LazyColumn(modifier = Modifier.width(210.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { Text(stringResource(DsR.string.live_categories), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp)) }
-            item { CategoryRow(stringResource(DsR.string.live_all_channels), selectedCat == "ALL") { selectedCat = "ALL" } }
-            item { CategoryRow(stringResource(DsR.string.live_4k_channels), selectedCat == "4K") { selectedCat = "4K" } }
-            item { CategoryRow(stringResource(DsR.string.live_favorites), selectedCat == "FAV") { selectedCat = "FAV" } }
-            items(categories, key = { "${it.serverId}_${it.id}" }) { cat -> CategoryRow(cat.name, selectedCat == cat.id) { selectedCat = cat.id } }
-        }
-        if (visible.isEmpty()) {
-            EmptyStateView(stringResource(DsR.string.live_no_channels), stringResource(DsR.string.home_empty_subtitle), modifier = Modifier.weight(1f).fillMaxHeight())
-        } else {
-            LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 190.dp), modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(visible, key = { "${it.serverId}_${it.id}" }) { ch ->
-                    val key = "live_${ch.serverId}_${ch.id}"
-                    val isFav = key in favKeys
-                    FocusableCard(onClick = { onPlay(PlaybackRequest(key, MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true)) }, modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            AsyncImage(ch.logoUrl, ch.name, contentScale = ContentScale.Fit, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(ch.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                                if (ch.is4k) Text("4K UHD", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-                            }
-                            IconButton(onClick = { scope.launch { profileRepository.toggleFavorite(activeProfileId, key, MediaItemType.LIVE, ch.name, ch.logoUrl, ch.playbackUrl) } }) {
-                                Icon(if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = stringResource(if (isFav) DsR.string.action_unfavorite else DsR.string.action_favorite), tint = if (isFav) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant)
+    var drawerOpen by remember { mutableStateOf(true) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var onlyFavorites by remember { mutableStateOf(false) }
+
+    val rawChannels by accountRepository.observeLiveChannels(selectedCategory, prefs.hideAdultContent).collectAsState(initial = emptyList())
+    val favKeys = remember(favorites) { favorites.filter { it.itemType == MediaItemType.LIVE }.map { it.itemKey }.toSet() }
+    val channels = remember(rawChannels, onlyFavorites, favKeys) {
+        if (onlyFavorites) rawChannels.filter { "live_${it.serverId}_${it.id}" in favKeys } else rawChannels
+    }
+
+    // BackHandler toggles drawer like Chillio ("LiveScreen navigate to drawer")
+    BackHandler(enabled = !drawerOpen) { drawerOpen = true }
+
+    ChillioDrawerSplitView(
+        drawerOpen = drawerOpen,
+        drawerWidth = 250.dp,
+        drawerContent = {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    ChillioSectionHeader(
+                        title = stringResource(DsR.string.nav_live),
+                        iconRes = DsR.drawable.ic_broadcast_bold,
+                    )
+                }
+                item {
+                    DrawerSectionItem(
+                        title = stringResource(DsR.string.live_all_channels),
+                        iconRes = DsR.drawable.ic_squares_four_bold,
+                        selected = !onlyFavorites && selectedCategory == null,
+                        onClick = { onlyFavorites = false; selectedCategory = null },
+                    )
+                }
+                item {
+                    DrawerSectionItem(
+                        title = stringResource(DsR.string.live_4k_channels),
+                        iconRes = DsR.drawable.ic_star_four_fill,
+                        selected = !onlyFavorites && selectedCategory == "4K",
+                        onClick = { onlyFavorites = false; selectedCategory = "4K" },
+                    )
+                }
+                item {
+                    DrawerSectionItem(
+                        title = stringResource(DsR.string.live_favorites),
+                        iconRes = DsR.drawable.ic_heart_fill,
+                        selected = onlyFavorites,
+                        onClick = { onlyFavorites = true; selectedCategory = null },
+                    )
+                }
+                if (categories.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(DsR.string.live_categories),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = extended.mutedText,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                    }
+                    items(categories, key = { "${it.serverId}_${it.id}" }) { cat ->
+                        DrawerSectionItem(
+                            title = cat.name,
+                            iconRes = DsR.drawable.ic_folder_regular,
+                            selected = !onlyFavorites && selectedCategory == cat.id,
+                            onClick = { onlyFavorites = false; selectedCategory = cat.id },
+                        )
+                    }
+                }
+            }
+        },
+        mainContent = {
+            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    ChillioGlassPill(
+                        label = stringResource(if (drawerOpen) DsR.string.action_close else DsR.string.live_categories),
+                        iconRes = DsR.drawable.ic_layout_bold,
+                        onClick = { drawerOpen = !drawerOpen },
+                    )
+                    Text(
+                        text = "${channels.size} ${stringResource(DsR.string.nav_live)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extended.mutedText,
+                    )
+                }
+
+                if (channels.isEmpty()) {
+                    EmptyStateView(
+                        title = stringResource(DsR.string.live_no_channels),
+                        subtitle = stringResource(DsR.string.home_empty_subtitle),
+                    )
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 185.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(channels, key = { "${it.serverId}_${it.id}" }) { ch ->
+                            val itemKey = "live_${ch.serverId}_${ch.id}"
+                            val isFav = itemKey in favKeys
+                            ChillioFocusCard(
+                                onClick = {
+                                    onPlay(PlaybackRequest(itemKey, MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true))
+                                },
+                                contentPadding = 8.dp,
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(modifier = Modifier.fillMaxWidth().aspectRatio(16f / 10f).clip(RoundedCornerShape(10.dp))) {
+                                        if (!ch.logoUrl.isNullOrBlank()) {
+                                            AsyncImage(model = ch.logoUrl, contentDescription = ch.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
+                                        } else {
+                                            ChillioPlaceholderBox(ch.name)
+                                        }
+                                        // Live indicator pill
+                                        Surface(
+                                            color = extended.liveRed,
+                                            shape = CircleShape,
+                                            modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                                        ) {
+                                            Box(modifier = Modifier.size(8.dp))
+                                        }
+                                        if (ch.is4k) {
+                                            Surface(
+                                                color = extended.ratingGold,
+                                                shape = RoundedCornerShape(4.dp),
+                                                modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                                            ) {
+                                                Text("4K", color = Color.Black, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                            }
+                                        }
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = ch.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    profileRepository.toggleFavorite(
+                                                        prefs.activeProfileId ?: "default_profile",
+                                                        itemKey, MediaItemType.LIVE, ch.name, ch.logoUrl, ch.playbackUrl,
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(if (isFav) DsR.drawable.ic_heart_fill else DsR.drawable.ic_heart_regular),
+                                                contentDescription = null,
+                                                tint = if (isFav) extended.brandPink else Color.White.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable
-private fun CategoryRow(title: String, selected: Boolean, onClick: () -> Unit) {
-    FocusableCard(onClick = onClick, containerColor = if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+private fun DrawerSectionItem(title: String, iconRes: Int, selected: Boolean, onClick: () -> Unit) {
+    val extended = LocalChillioExtendedColors.current
+    ChillioFocusCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        containerColor = if (selected) Color.White.copy(alpha = 0.2f) else Color.Transparent,
+        contentPadding = 10.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = if (selected) Color.White else extended.mutedText,
+                modifier = Modifier.size(17.dp),
+            )
+            Text(
+                text = title,
+                color = if (selected) Color.White else Color.White.copy(alpha = 0.82f),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

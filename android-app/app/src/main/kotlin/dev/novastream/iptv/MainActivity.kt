@@ -6,27 +6,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -35,10 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
@@ -47,12 +31,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.novastream.core.common.DeviceProfileDetector
-import dev.novastream.core.designsystem.NovaStreamBackground
-import dev.novastream.core.designsystem.NovaStreamLogo
-import dev.novastream.core.designsystem.NovaStreamTheme
-import dev.novastream.core.designsystem.R as DsR
+import dev.novastream.core.designsystem.ChillioBackground
+import dev.novastream.core.designsystem.ChillioTheme
+import dev.novastream.core.designsystem.ChillioTopTabBar
 import dev.novastream.core.model.AppLanguage
 import dev.novastream.core.model.AppPreferences
+import dev.novastream.core.model.HomeTabId
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
 import dev.novastream.feature.epg.EpgScreen
@@ -96,8 +80,6 @@ sealed interface Route {
     ) : Route
 }
 
-private data class RailDestination(val route: Route, val icon: ImageVector, val labelRes: Int)
-
 class MainActivity : AppCompatActivity() {
     private var pendingDeepLink by mutableStateOf<Route.Player?>(null)
 
@@ -118,15 +100,15 @@ class MainActivity : AppCompatActivity() {
                 container.profileRepository.ensureDefaultProfile()
             }
 
-            NovaStreamTheme(
+            ChillioTheme(
                 appTheme = prefs.theme,
                 language = prefs.language,
                 deviceProfile = deviceProfile,
             ) {
-                NovaStreamBackground {
-                    NovaStreamAppShell(
+                ChillioBackground {
+                    ChillioAppShell(
                         container = container,
-                        onboardingCompleted = prefs.onboardingCompleted,
+                        prefs = prefs,
                         deepLinkPlayer = pendingDeepLink,
                         onDeepLinkConsumed = { pendingDeepLink = null },
                         onApplyLanguage = { lang: AppLanguage ->
@@ -146,7 +128,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun parseDeepLink(intent: Intent?): Route.Player? {
         val uri = intent?.data ?: return null
-        if (uri.scheme != "novastream" || uri.host != "play") return null
+        val schemeOk = uri.scheme == "chillio" || uri.scheme == "novastream"
+        if (!schemeOk || uri.host != "play") return null
         val streamUrl = uri.getQueryParameter("url")?.trim().orEmpty()
         if (streamUrl.isBlank()) return null
         val isLive = uri.getQueryParameter("live")?.toBooleanStrictOrNull() ?: true
@@ -161,10 +144,17 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+/**
+ * Restored Chillio 1.4.0 Navigation Shell:
+ * - Replaces the generic Material3 NavigationRail with Chillio's Top Tab Bar
+ *   (Live / Movies / Shows / TV Guide + Search / Profile Avatar / Settings).
+ * - Preserves TabBarLayoutPreference customization (tab ordering & visibility).
+ * - Matches classes.dex Fade Enter/Exit transitions and single-activity NavController.
+ */
 @Composable
-private fun NovaStreamAppShell(
+private fun ChillioAppShell(
     container: AppContainer,
-    onboardingCompleted: Boolean,
+    prefs: AppPreferences,
     deepLinkPlayer: Route.Player?,
     onDeepLinkConsumed: () -> Unit,
     onApplyLanguage: (AppLanguage) -> Unit,
@@ -172,26 +162,26 @@ private fun NovaStreamAppShell(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
+    val profiles by container.profileRepository.profiles.collectAsState(initial = emptyList())
+    val activeProfile = profiles.firstOrNull { it.id == prefs.activeProfileId } ?: profiles.firstOrNull()
 
-    val railItems = remember {
-        listOf(
-            RailDestination(Route.Home, Icons.Rounded.Home, DsR.string.nav_home),
-            RailDestination(Route.Live, Icons.Rounded.LiveTv, DsR.string.nav_live),
-            RailDestination(Route.Movies, Icons.Rounded.Movie, DsR.string.nav_movies),
-            RailDestination(Route.Series, Icons.Rounded.Tv, DsR.string.nav_series),
-            RailDestination(Route.Epg, Icons.Rounded.CalendarMonth, DsR.string.nav_epg),
-            RailDestination(Route.Search, Icons.Rounded.Search, DsR.string.nav_search),
-            RailDestination(Route.Profiles, Icons.Rounded.Person, DsR.string.nav_profiles),
-            RailDestination(Route.Settings, Icons.Rounded.Settings, DsR.string.nav_settings),
-        )
-    }
-
-    val hideRail = destination?.let { d ->
+    val hideTopBar = destination?.let { d ->
         d.hasRoute<Route.Onboarding>() ||
             d.hasRoute<Route.AddAccount>() ||
             d.hasRoute<Route.Profiles>() ||
             d.hasRoute<Route.Player>()
     } ?: true
+
+    val activeTab: HomeTabId? = when {
+        destination?.hasRoute<Route.Live>() == true -> HomeTabId.LIVE
+        destination?.hasRoute<Route.Movies>() == true || destination?.hasRoute<Route.MovieDetail>() == true -> HomeTabId.MOVIES
+        destination?.hasRoute<Route.Series>() == true || destination?.hasRoute<Route.SeriesDetail>() == true -> HomeTabId.SHOWS
+        destination?.hasRoute<Route.Epg>() == true -> HomeTabId.TV_GUIDE
+        else -> null
+    }
+
+    val searchActive = destination?.hasRoute<Route.Search>() == true
+    val settingsActive = destination?.hasRoute<Route.Settings>() == true
 
     val navigateToPlayer: (PlaybackRequest) -> Unit = { req ->
         navController.navigate(
@@ -209,6 +199,20 @@ private fun NovaStreamAppShell(
         )
     }
 
+    val navigateTopTab: (HomeTabId) -> Unit = { tab ->
+        val target: Route = when (tab) {
+            HomeTabId.LIVE -> Route.Live
+            HomeTabId.MOVIES -> Route.Movies
+            HomeTabId.SHOWS -> Route.Series
+            HomeTabId.TV_GUIDE -> Route.Epg
+        }
+        navController.navigate(target) {
+            popUpTo<Route.Home> { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     LaunchedEffect(deepLinkPlayer) {
         if (deepLinkPlayer != null) {
             navController.navigate(deepLinkPlayer)
@@ -216,36 +220,49 @@ private fun NovaStreamAppShell(
         }
     }
 
-    val startRoute: Route = if (onboardingCompleted) Route.Home else Route.Onboarding
+    val startRoute: Route = remember(prefs.onboardingCompleted) {
+        if (prefs.onboardingCompleted) Route.Home else Route.Onboarding
+    }
 
-    Row(modifier = Modifier.fillMaxSize()) {
-        if (!hideRail) {
-            NavigationRail(
-                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                modifier = Modifier.fillMaxHeight().padding(vertical = 8.dp),
-            ) {
-                NovaStreamLogo(compact = true, modifier = Modifier.padding(vertical = 8.dp))
-                Spacer(Modifier.height(6.dp))
-                railItems.forEach { item ->
-                    val selected = destination?.hasRoute(item.route::class) == true
-                    NavigationRailItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(item.route) {
-                                popUpTo<Route.Home> { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(item.icon, contentDescription = stringResource(item.labelRes)) },
-                        label = { Text(stringResource(item.labelRes), maxLines = 1) },
-                    )
-                }
-            }
+    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+        if (!hideTopBar) {
+            ChillioTopTabBar(
+                tabs = prefs.tabBarLayout.visibleTabs,
+                activeTab = activeTab,
+                searchActive = searchActive,
+                settingsActive = settingsActive,
+                profileName = activeProfile?.name,
+                onSelectTab = navigateTopTab,
+                onOpenSearch = {
+                    navController.navigate(Route.Search) {
+                        popUpTo<Route.Home> { saveState = true }
+                        launchSingleTop = true
+                    }
+                },
+                onOpenProfiles = {
+                    navController.navigate(Route.Profiles) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenSettings = {
+                    navController.navigate(Route.Settings) {
+                        popUpTo<Route.Home> { saveState = true }
+                        launchSingleTop = true
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
-        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            NavHost(navController = navController, startDestination = startRoute) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            NavHost(
+                navController = navController,
+                startDestination = startRoute,
+                enterTransition = { fadeIn(animationSpec = tween(180)) },
+                exitTransition = { fadeOut(animationSpec = tween(140)) },
+                popEnterTransition = { fadeIn(animationSpec = tween(160)) },
+                popExitTransition = { fadeOut(animationSpec = tween(120)) },
+            ) {
                 composable<Route.Onboarding> {
                     OnboardingScreen(
                         onGetStarted = {
@@ -284,10 +301,10 @@ private fun NovaStreamAppShell(
                         accountRepository = container.accountRepository,
                         profileRepository = container.profileRepository,
                         onAddAccount = { navController.navigate(Route.AddAccount) },
-                        onOpenLive = { navController.navigate(Route.Live) },
-                        onOpenMovies = { navController.navigate(Route.Movies) },
-                        onOpenSeries = { navController.navigate(Route.Series) },
-                        onOpenEpg = { navController.navigate(Route.Epg) },
+                        onOpenLive = { navigateTopTab(HomeTabId.LIVE) },
+                        onOpenMovies = { navigateTopTab(HomeTabId.MOVIES) },
+                        onOpenSeries = { navigateTopTab(HomeTabId.SHOWS) },
+                        onOpenEpg = { navigateTopTab(HomeTabId.TV_GUIDE) },
                         onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
                         onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
                         onPlay = navigateToPlayer,

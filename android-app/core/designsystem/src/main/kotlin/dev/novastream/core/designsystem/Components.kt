@@ -1,13 +1,19 @@
 package dev.novastream.core.designsystem
 
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +25,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,12 +35,8 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -51,38 +54,353 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.novastream.core.common.EffectiveInputMode
+import dev.novastream.core.model.HomeTabId
 
 @Composable
 fun Modifier.adaptiveLandscapePadding(): Modifier =
-    if (LocalDeviceProfile.current.applyOverscanPadding) padding(horizontal = 24.dp, vertical = 16.dp)
-    else padding(horizontal = 12.dp, vertical = 8.dp)
+    if (LocalDeviceProfile.current.applyOverscanPadding) padding(horizontal = 36.dp, vertical = 20.dp)
+    else padding(horizontal = 16.dp, vertical = 10.dp)
 
 @Composable
-fun FocusableCard(
+fun ChillioBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    val extended = LocalChillioExtendedColors.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                if (extended.gradientStart == extended.gradientEnd) {
+                    Brush.verticalGradient(listOf(extended.baseBackground, extended.baseBackground))
+                } else {
+                    Brush.verticalGradient(listOf(extended.gradientStart, extended.gradientEnd))
+                },
+            ),
+        content = content,
+    )
+}
+
+@Composable
+fun NovaStreamBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+    ChillioBackground(modifier = modifier, content = content)
+
+@Composable
+fun ChillioBrandLogo(modifier: Modifier = Modifier, height: Dp = 28.dp) {
+    Image(
+        painter = painterResource(R.drawable.chillio_logo),
+        contentDescription = stringResource(R.string.app_name),
+        contentScale = ContentScale.Fit,
+        modifier = modifier.height(height),
+    )
+}
+
+@Composable
+fun NovaStreamLogo(modifier: Modifier = Modifier, compact: Boolean = false) {
+    ChillioBrandLogo(modifier = modifier, height = if (compact) 26.dp else 44.dp)
+}
+
+/**
+ * Chillio 1.4.0 Top Tab Bar — matches HomeScreen ("HomeScreen back to top bar",
+ * "HomeScreen initial tabs", TabBarLayoutPreference: Live / Movies / Shows / TV Guide)
+ * with glassmorphic pill container (#1AFFFFFF), white active pill, D-Pad focus highlight,
+ * and right-side Search (ic_search), Profile avatar (sample_avatar), Settings (ic_settings).
+ */
+@Composable
+fun ChillioTopTabBar(
+    tabs: List<HomeTabId>,
+    activeTab: HomeTabId?,
+    searchActive: Boolean,
+    settingsActive: Boolean,
+    profileName: String?,
+    onSelectTab: (HomeTabId) -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenProfiles: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extended = LocalChillioExtendedColors.current
+    val horizontalPad = if (LocalDeviceProfile.current.applyOverscanPadding) 36.dp else 16.dp
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPad, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Left: Original Chillio white wordmark/logo
+        ChillioBrandLogo(height = 28.dp)
+
+        // Center: Translucent glass pill tab bar (exact Chillio #1AFFFFFF surface)
+        Surface(
+            shape = CircleShape,
+            color = extended.glassSurface,
+            border = BorderStroke(1.dp, extended.glassBorder),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { tab ->
+                    val label = when (tab) {
+                        HomeTabId.LIVE -> stringResource(R.string.nav_live)
+                        HomeTabId.MOVIES -> stringResource(R.string.nav_movies)
+                        HomeTabId.SHOWS -> stringResource(R.string.nav_series)
+                        HomeTabId.TV_GUIDE -> stringResource(R.string.nav_epg)
+                    }
+                    val iconRes = when (tab) {
+                        HomeTabId.LIVE -> R.drawable.ic_broadcast_bold
+                        HomeTabId.MOVIES -> R.drawable.ic_play_fill
+                        HomeTabId.SHOWS -> R.drawable.ic_television_bold
+                        HomeTabId.TV_GUIDE -> R.drawable.ic_layout_bold
+                    }
+                    ChillioTopBarTabPill(
+                        label = label,
+                        iconRes = iconRes,
+                        selected = activeTab == tab && !searchActive && !settingsActive,
+                        onClick = { onSelectTab(tab) },
+                    )
+                }
+            }
+        }
+
+        // Right: Search, Profile Avatar, Settings (using decoded original vector icons)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChillioIconActionButton(
+                iconRes = R.drawable.ic_search,
+                contentDescription = stringResource(R.string.nav_search),
+                selected = searchActive,
+                onClick = onOpenSearch,
+            )
+            ChillioProfileAvatarButton(
+                profileName = profileName,
+                onClick = onOpenProfiles,
+            )
+            ChillioIconActionButton(
+                iconRes = R.drawable.ic_settings,
+                contentDescription = stringResource(R.string.nav_settings),
+                selected = settingsActive,
+                onClick = onOpenSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChillioTopBarTabPill(
+    label: String,
+    @DrawableRes iconRes: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val extended = LocalChillioExtendedColors.current
+    val isDpad = LocalDeviceProfile.current.effectiveInputMode == EffectiveInputMode.DPAD
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused && isDpad) 1.06f else 1f,
+        animationSpec = tween(120),
+        label = "tab_scale",
+    )
+    val bg = when {
+        focused -> Color.White
+        selected -> Color.White.copy(alpha = 0.22f)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        focused -> Color.Black
+        selected -> Color.White
+        else -> Color.White.copy(alpha = 0.78f)
+    }
+    val border = when {
+        focused -> BorderStroke(2.dp, extended.focusRing)
+        selected -> BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
+        else -> null
+    }
+    Surface(
+        modifier = Modifier
+            .scale(scale)
+            .sizeIn(minHeight = 40.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        shape = CircleShape,
+        color = bg,
+        border = border,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                color = fg,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+fun ChillioIconActionButton(
+    @DrawableRes iconRes: Int,
+    contentDescription: String,
+    selected: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(12.dp),
-    containerColor: Color = LocalNovaExtendedColors.current.cardElevated,
+) {
+    val extended = LocalChillioExtendedColors.current
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.1f else 1f,
+        animationSpec = tween(120),
+        label = "icon_btn_scale",
+    )
+    val bg = when {
+        focused -> Color.White
+        selected -> Color.White.copy(alpha = 0.24f)
+        else -> extended.glassSurface
+    }
+    val tint = if (focused) Color.Black else Color.White
+    Surface(
+        modifier = modifier
+            .size(42.dp)
+            .scale(scale)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        shape = CircleShape,
+        color = bg,
+        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else extended.glassBorder),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChillioProfileAvatarButton(profileName: String?, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.1f else 1f,
+        animationSpec = tween(120),
+        label = "avatar_scale",
+    )
+    Box(
+        modifier = Modifier
+            .size(42.dp)
+            .scale(scale)
+            .clip(CircleShape)
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) Color.White else ChillioGlassBorder,
+                shape = CircleShape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.sample_avatar),
+            contentDescription = profileName ?: stringResource(R.string.nav_profiles),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+/**
+ * Collapsible DrawerSplitView inspired directly by Chillio's DrawerSplitView
+ * ("DrawerSplitView drawer enter", "DrawerSplitView restore after navigation").
+ */
+@Composable
+fun ChillioDrawerSplitView(
+    drawerOpen: Boolean,
+    drawerWidth: Dp = 250.dp,
+    drawerContent: @Composable BoxScope.() -> Unit,
+    mainContent: @Composable BoxScope.() -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extended = LocalChillioExtendedColors.current
+    val animatedWidth by animateDpAsState(
+        targetValue = if (drawerOpen) drawerWidth else 0.dp,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "drawer_split_width",
+    )
+    Row(modifier = modifier.fillMaxSize()) {
+        if (animatedWidth > 1.dp) {
+            Box(
+                modifier = Modifier
+                    .width(animatedWidth)
+                    .fillMaxHeight()
+                    .background(extended.cardElevated.copy(alpha = 0.85f))
+                    .border(BorderStroke(1.dp, extended.glassBorder)),
+            ) {
+                AnimatedVisibility(visible = drawerOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) {
+                    Box(modifier = Modifier.fillMaxSize(), content = drawerContent)
+                }
+            }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxHeight(), content = mainContent)
+    }
+}
+
+@Composable
+fun ChillioFocusCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+    containerColor: Color = LocalChillioExtendedColors.current.glassSurface,
     contentPadding: Dp = 10.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val profile = LocalDeviceProfile.current
-    val extended = LocalNovaExtendedColors.current
+    val extended = LocalChillioExtendedColors.current
+    val isDpad = LocalDeviceProfile.current.effectiveInputMode == EffectiveInputMode.DPAD
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused && profile.effectiveInputMode == EffectiveInputMode.DPAD) 1.06f else 1.0f,
-        animationSpec = tween(durationMillis = 140),
-        label = "focus_scale",
+        targetValue = if (isFocused && isDpad) 1.055f else 1.0f,
+        animationSpec = tween(durationMillis = 130),
+        label = "chillio_focus_scale",
     )
-    val borderColor = if (isFocused) extended.focusRing else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+    val borderColor = if (isFocused) extended.focusRing else extended.glassBorder
     val borderWidth = if (isFocused) 2.5.dp else 1.dp
-
     Surface(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -91,117 +409,343 @@ fun FocusableCard(
             .clip(shape)
             .border(BorderStroke(borderWidth, borderColor), shape)
             .focusable()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
         shape = shape,
         color = containerColor,
-        tonalElevation = if (isFocused) 6.dp else 1.dp,
+        tonalElevation = if (isFocused) 6.dp else 0.dp,
     ) {
         Box(modifier = Modifier.padding(contentPadding), content = content)
     }
 }
 
 @Composable
-fun NovaStreamBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val extended = LocalNovaExtendedColors.current
-    Box(
-        modifier = modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(extended.gradientStart, extended.gradientEnd, MaterialTheme.colorScheme.background)),
-        ),
-        content = content,
-    )
-}
+fun FocusableCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+    containerColor: Color = LocalChillioExtendedColors.current.glassSurface,
+    contentPadding: Dp = 10.dp,
+    content: @Composable BoxScope.() -> Unit,
+) = ChillioFocusCard(onClick, modifier, shape, containerColor, contentPadding, content)
 
 @Composable
-fun NovaStreamLogo(modifier: Modifier = Modifier, compact: Boolean = false) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier.size(if (compact) 32.dp else 40.dp).clip(RoundedCornerShape(10.dp))
-                .background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary))),
-            contentAlignment = Alignment.Center,
+fun ChillioSectionHeader(
+    title: String,
+    subtitle: String? = null,
+    @DrawableRes iconRes: Int? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (compact) 20.dp else 26.dp))
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LocalChillioExtendedColors.current.mutedText,
+                    )
+                }
+            }
         }
-        if (!compact) {
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground, fontWeight = FontWeight.Bold)
+        if (actionLabel != null && onAction != null) {
+            ChillioGlassPill(label = actionLabel, onClick = onAction)
         }
     }
 }
 
 @Composable
-fun PulsingWaveLoader(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "wave_loader")
-    val barHeights = listOf(0, 180, 360, 540).map { delay ->
-        transition.animateFloat(
-            initialValue = 12f, targetValue = 38f,
-            animationSpec = infiniteRepeatable(tween(650, delayMillis = delay, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "bar_$delay",
-        )
+fun ChillioGlassPill(
+    label: String,
+    selected: Boolean = false,
+    @DrawableRes iconRes: Int? = null,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onClick: (() -> Unit)? = null,
+) {
+    val extended = LocalChillioExtendedColors.current
+    var focused by remember { mutableStateOf(false) }
+    val bg = when {
+        focused -> Color.White
+        selected -> accentColor
+        else -> extended.glassSurface
     }
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        barHeights.forEachIndexed { idx, h ->
-            Box(
-                modifier = Modifier.width(7.dp).height(h.value.dp).clip(CircleShape)
-                    .background(if (idx % 2 == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary),
+    val fg = when {
+        focused -> Color.Black
+        selected -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val mod = if (onClick != null) {
+        Modifier
+            .sizeIn(minHeight = 40.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+    } else Modifier
+    Surface(
+        modifier = mod,
+        color = bg,
+        shape = CircleShape,
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) Color.White else if (selected) accentColor else extended.glassBorder,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (iconRes != null) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(label, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun StreamingProviderChip(
+    label: String,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) = ChillioGlassPill(label = label, selected = selected, accentColor = accentColor, onClick = onClick)
+
+@Composable
+fun ChillioRatingBadge(source: String, scoreText: String, modifier: Modifier = Modifier) {
+    val iconRes = when (source.lowercase()) {
+        "imdb" -> R.drawable.rating_imdb
+        "tmdb" -> R.drawable.rating_tmdb
+        "meta", "metascore" -> R.drawable.rating_metascore
+        "rt", "rotten" -> R.drawable.rating_rottentomatoes_fresh
+        else -> R.drawable.rating_tmdb
+    }
+    Surface(
+        modifier = modifier,
+        color = LocalChillioExtendedColors.current.glassSurface,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, LocalChillioExtendedColors.current.glassBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = source,
+                modifier = Modifier.size(16.dp),
+                contentScale = ContentScale.Fit,
+            )
+            Text(
+                text = scoreText,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
 }
 
 @Composable
-fun StreamingProviderChip(label: String, accentColor: Color = MaterialTheme.colorScheme.primary, selected: Boolean = false, onClick: (() -> Unit)? = null) {
-    val bg = if (selected) accentColor else accentColor.copy(alpha = 0.16f)
-    val fg = if (selected) Color.Black else MaterialTheme.colorScheme.onSurface
-    Surface(
-        modifier = if (onClick != null) Modifier.sizeIn(minHeight = 40.dp).clickable(onClick = onClick) else Modifier,
-        color = bg, shape = RoundedCornerShape(8.dp), border = BorderStroke(1.dp, accentColor.copy(alpha = 0.55f)),
-    ) {
-        Text(label, color = fg, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-    }
+fun RatingPill(sourceLabel: String, scoreText: String, modifier: Modifier = Modifier) =
+    ChillioRatingBadge(source = sourceLabel, scoreText = scoreText, modifier = modifier)
+
+@Composable
+fun ChillioAccountIcon(@DrawableRes iconRes: Int, label: String, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(iconRes),
+        contentDescription = label,
+        contentScale = ContentScale.Fit,
+        modifier = modifier.size(44.dp).clip(RoundedCornerShape(10.dp)),
+    )
 }
 
 @Composable
-fun RatingPill(sourceLabel: String, scoreText: String, modifier: Modifier = Modifier) {
-    val gold = LocalNovaExtendedColors.current.ratingGold
-    Surface(modifier = modifier, color = gold.copy(alpha = 0.16f), shape = RoundedCornerShape(6.dp), border = BorderStroke(1.dp, gold.copy(alpha = 0.5f))) {
-        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(sourceLabel, style = MaterialTheme.typography.labelMedium, color = gold, fontWeight = FontWeight.Bold)
-            Text(scoreText, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+fun ChillioPremiumBadge(modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.premium_badge),
+        contentDescription = stringResource(R.string.upsell_title),
+        contentScale = ContentScale.Fit,
+        modifier = modifier.height(34.dp),
+    )
+}
+
+@Composable
+fun PulsingWaveLoader(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "chillio_loader")
+    val barHeights = listOf(0, 140, 280, 420).map { delay ->
+        transition.animateFloat(
+            initialValue = 10f,
+            targetValue = 36f,
+            animationSpec = infiniteRepeatable(tween(600, delayMillis = delay, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "bar_$delay",
+        )
+    }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        barHeights.forEachIndexed { idx, h ->
+            Box(
+                modifier = Modifier
+                    .width(6.dp)
+                    .height(h.value.dp)
+                    .clip(CircleShape)
+                    .background(if (idx % 2 == 0) MaterialTheme.colorScheme.primary else Color(0xFFBD10E0)),
+            )
         }
     }
 }
 
 @Composable
 fun LoadingStateView(message: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
         PulsingWaveLoader()
         Spacer(Modifier.height(14.dp))
-        Text(message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(message, style = MaterialTheme.typography.bodyLarge, color = LocalChillioExtendedColors.current.mutedText)
     }
 }
 
 @Composable
-fun EmptyStateView(title: String, subtitle: String, actionLabel: String? = null, onAction: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(Icons.Outlined.Inbox, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+fun EmptyStateView(
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_folder_regular),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            tint = LocalChillioExtendedColors.current.mutedText,
+        )
         Spacer(Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = Color.White, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = LocalChillioExtendedColors.current.mutedText,
+            textAlign = TextAlign.Center,
+        )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction, modifier = Modifier.sizeIn(minHeight = 48.dp)) { Text(actionLabel) }
+            Button(
+                onClick = onAction,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                modifier = Modifier.sizeIn(minHeight = 48.dp),
+            ) {
+                Text(actionLabel, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
 
 @Composable
-fun ErrorStateView(message: String, retryLabel: String, onRetry: () -> Unit, isOffline: Boolean = false, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(if (isOffline) Icons.Outlined.CloudOff else Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.error)
+fun ErrorStateView(
+    message: String,
+    retryLabel: String,
+    onRetry: () -> Unit,
+    isOffline: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            painter = painterResource(if (isOffline) R.drawable.ic_wifi_slash_bold else R.drawable.ic_warning_circle_bold),
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            tint = LocalChillioExtendedColors.current.liveRed,
+        )
         Spacer(Modifier.height(12.dp))
-        Text(message, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(14.dp))
-        Button(onClick = onRetry, modifier = Modifier.sizeIn(minHeight = 48.dp)) { Text(retryLabel) }
+        Text(message, style = MaterialTheme.typography.bodyLarge, color = Color.White, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onRetry,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+            modifier = Modifier.sizeIn(minHeight = 48.dp),
+        ) {
+            Text(retryLabel, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun ChillioPlaceholderBox(
+    label: String,
+    @DrawableRes iconRes: Int = R.drawable.ic_channel_placeholder,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(LocalChillioExtendedColors.current.cardElevated),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.5f),
+                modifier = Modifier.size(28.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.65f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        }
     }
 }

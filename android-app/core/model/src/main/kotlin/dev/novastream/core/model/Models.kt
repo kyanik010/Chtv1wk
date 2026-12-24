@@ -87,7 +87,42 @@ data class WatchState(
 @Serializable
 data class CustomFolder(val id: String, val profileId: String, val name: String, val sortOrder: Int = 0, val itemKeys: List<String> = emptyList())
 
-@Serializable enum class AppTheme { MIDNIGHT, FOREST, LAVENDER_DREAM }
+@Serializable
+enum class AppTheme(val wireKey: String, val displayLabel: String) {
+    LUMINARA("luminara", "Luminara"),
+    SYSTEM_DARK("systemDark", "System Dark"),
+    MIDNIGHT("midnight", "Midnight"),
+    BLURISH("blurish", "Blurish"),
+    ORIGINAL("original", "Chillio Original"),
+    ORIGINAL_LIGHT("originalLight", "Chillio Original Light"),
+    WATCHIO("watchio", "Watchio"),
+    LAVENDER_DREAM("lavenderDream", "Lavender Dream"),
+    FOREST("forest", "Forest"),
+    BAMBOO("bamboo", "Bamboo"),
+    GOLDMEMBER("goldmember", "Goldmember"),
+}
+
+@Serializable
+enum class HomeTabId { LIVE, MOVIES, SHOWS, TV_GUIDE }
+
+@Serializable
+data class TabBarLayoutPreference(
+    val order: List<HomeTabId> = listOf(HomeTabId.LIVE, HomeTabId.MOVIES, HomeTabId.SHOWS, HomeTabId.TV_GUIDE),
+    val hidden: Set<HomeTabId> = emptySet(),
+) {
+    val visibleTabs: List<HomeTabId>
+        get() = order.filterNot { it in hidden }.ifEmpty { listOf(HomeTabId.LIVE) }
+}
+
+@Serializable
+data class PosterLayoutPreference(
+    val showTitles: Boolean = true,
+    val showWatched: Boolean = true,
+    val showYear: Boolean = true,
+)
+
+@Serializable
+enum class MediaDetailsStylePreference { IMMERSIVE, COMPACT }
 @Serializable enum class AppLanguage(val tag: String) { ENGLISH("en"), ARABIC("ar") }
 @Serializable enum class AspectRatioMode { FIT, FILL, ZOOM, RATIO_16_9, RATIO_4_3 }
 @Serializable enum class PlayerEngineType { MEDIA3, MPV, EXTERNAL }
@@ -120,7 +155,7 @@ data class PlayerPreferences(
 
 @Serializable
 data class AppPreferences(
-    val theme: AppTheme = AppTheme.MIDNIGHT,
+    val theme: AppTheme = AppTheme.BLURISH,
     val language: AppLanguage = AppLanguage.ENGLISH,
     val inputModePreference: InputModePreference = InputModePreference.AUTO,
     val onboardingCompleted: Boolean = false,
@@ -135,6 +170,11 @@ data class AppPreferences(
     val traktEnabled: Boolean = false,
     val openSubtitlesEnabled: Boolean = false,
     val mdbListEnabled: Boolean = false,
+    val tabBarLayout: TabBarLayoutPreference = TabBarLayoutPreference(),
+    val posterLayout: PosterLayoutPreference = PosterLayoutPreference(),
+    val mediaDetailsStyle: MediaDetailsStylePreference = MediaDetailsStylePreference.IMMERSIVE,
+    val autoSelectProfileId: String? = null,
+    val openSubtitlesLanguage: String = "en",
 )
 
 data class PlaybackRequest(

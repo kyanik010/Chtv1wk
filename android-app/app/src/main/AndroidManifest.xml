@@ -25,7 +25,7 @@
     <application
         android:name=".NovaStreamApplication"
         android:allowBackup="false"
-        android:banner="@drawable/tv_banner"
+        android:banner="@mipmap/app_banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
@@ -58,6 +58,9 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="play"
+                    android:scheme="chillio" />
                 <data
                     android:host="play"
                     android:scheme="novastream" />
