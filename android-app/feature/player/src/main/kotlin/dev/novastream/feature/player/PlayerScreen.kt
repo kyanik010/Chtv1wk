@@ -34,23 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.List
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.BrightnessHigh
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -89,6 +72,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +85,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import dev.novastream.core.common.Formatters
 import dev.novastream.core.designsystem.FocusableCard
-import dev.novastream.core.designsystem.LocalNovaExtendedColors
+import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.PulsingWaveLoader
 import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.model.AppPreferences
@@ -483,7 +467,7 @@ fun PlayerScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                             Text(secondaryTitle.orEmpty(), color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { closeSecondaryStream() }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = stringResource(DsR.string.action_close), tint = Color.White, modifier = Modifier.size(16.dp))
+                                Icon(painterResource(DsR.drawable.ic_x_bold), contentDescription = stringResource(DsR.string.action_close), tint = Color.White, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -510,7 +494,7 @@ fun PlayerScreen(
                 ) {
                     val label = gestureHudLabel.orEmpty()
                     Icon(
-                        imageVector = if (label.startsWith(brightnessLabel)) Icons.Rounded.BrightnessHigh else Icons.AutoMirrored.Rounded.VolumeUp,
+                        painter = painterResource(if (label.startsWith(brightnessLabel)) DsR.drawable.ic_circle_half_bold else DsR.drawable.ic_waveform_bold),
                         contentDescription = null,
                         tint = Color.White,
                     )
@@ -593,13 +577,13 @@ fun PlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     IconButton(onClick = onBack, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(DsR.string.action_back), tint = Color.White)
+                        Icon(painterResource(DsR.drawable.ic_arrow_left_bold), contentDescription = stringResource(DsR.string.action_back), tint = Color.White)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(currentRequest.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (currentRequest.isLive) {
-                                Surface(color = LocalNovaExtendedColors.current.liveRed, shape = RoundedCornerShape(4.dp)) {
+                                Surface(color = LocalChillioExtendedColors.current.liveRed, shape = RoundedCornerShape(4.dp)) {
                                     Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                             }
@@ -610,13 +594,13 @@ fun PlayerScreen(
                     }
                     if (currentRequest.isLive && liveChannels.isNotEmpty()) {
                         OutlinedButton(onClick = { showGuideDrawer = !showGuideDrawer; osdInteractionTick++ }, modifier = Modifier.sizeIn(minHeight = 44.dp)) {
-                            Icon(Icons.AutoMirrored.Rounded.List, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(painterResource(DsR.drawable.ic_layout_bold), contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(DsR.string.player_guide_drawer))
                         }
                     }
                     IconButton(onClick = { showStats = !showStats; osdInteractionTick++ }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(Icons.Rounded.Info, contentDescription = stringResource(DsR.string.player_stats), tint = if (showStats) MaterialTheme.colorScheme.primary else Color.White)
+                        Icon(painterResource(DsR.drawable.ic_info_bold), contentDescription = stringResource(DsR.string.player_stats), tint = if (showStats) MaterialTheme.colorScheme.primary else Color.White)
                     }
                 }
 
@@ -651,7 +635,7 @@ fun PlayerScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (!currentRequest.isLive) {
                                 IconButton(onClick = { primaryEngine.seekBy(-10_000L); osdInteractionTick++ }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                                    Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
+                                    Icon(painterResource(DsR.drawable.ic_arrow_counter_clockwise_bold), contentDescription = "-10s", tint = Color.White)
                                 }
                             }
                             IconButton(
@@ -659,7 +643,7 @@ fun PlayerScreen(
                                 modifier = Modifier.focusRequester(playPauseFocusRequester).sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                             ) {
                                 Icon(
-                                    if (snapshot.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    painterResource(if (snapshot.isPlaying) DsR.drawable.ic_pause_fill else DsR.drawable.ic_play_fill),
                                     contentDescription = stringResource(DsR.string.action_play),
                                     tint = Color.White,
                                     modifier = Modifier.size(30.dp),
@@ -667,20 +651,20 @@ fun PlayerScreen(
                             }
                             if (!currentRequest.isLive) {
                                 IconButton(onClick = { primaryEngine.seekBy(10_000L); osdInteractionTick++ }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                                    Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
+                                    Icon(painterResource(DsR.drawable.ic_fast_forward_circle_bold), contentDescription = "+10s", tint = Color.White)
                                 }
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PlayerChipAction(Icons.Rounded.Audiotrack, stringResource(DsR.string.player_audio_tracks)) { activeDialog = PlayerDialog.AUDIO }
-                            PlayerChipAction(Icons.Rounded.Subtitles, stringResource(DsR.string.player_subtitles)) { activeDialog = PlayerDialog.SUBTITLES }
-                            PlayerChipAction(Icons.Rounded.AspectRatio, stringResource(DsR.string.player_aspect_ratio)) { activeDialog = PlayerDialog.ASPECT }
+                            PlayerChipAction(DsR.drawable.ic_waveform_bold, stringResource(DsR.string.player_audio_tracks)) { activeDialog = PlayerDialog.AUDIO }
+                            PlayerChipAction(DsR.drawable.ic_closed_captioning_bold, stringResource(DsR.string.player_subtitles)) { activeDialog = PlayerDialog.SUBTITLES }
+                            PlayerChipAction(DsR.drawable.ic_frame_corners_bold, stringResource(DsR.string.player_aspect_ratio)) { activeDialog = PlayerDialog.ASPECT }
                             if (!currentRequest.isLive) {
-                                PlayerChipAction(Icons.Rounded.Speed, "${snapshot.playbackSpeed}x") { activeDialog = PlayerDialog.SPEED }
+                                PlayerChipAction(DsR.drawable.ic_clock_bold, "${snapshot.playbackSpeed}x") { activeDialog = PlayerDialog.SPEED }
                             } else {
-                                PlayerChipAction(Icons.Rounded.GridView, stringResource(DsR.string.player_multiview)) { activeDialog = PlayerDialog.MULTIVIEW }
+                                PlayerChipAction(DsR.drawable.ic_grid_four_bold, stringResource(DsR.string.player_multiview)) { activeDialog = PlayerDialog.MULTIVIEW }
                             }
-                            PlayerChipAction(Icons.Rounded.OpenInNew, stringResource(DsR.string.action_play_external)) { activeDialog = PlayerDialog.EXTERNAL }
+                            PlayerChipAction(DsR.drawable.ic_arrow_line_right_bold, stringResource(DsR.string.action_play_external)) { activeDialog = PlayerDialog.EXTERNAL }
                         }
                     }
                 }
@@ -702,7 +686,7 @@ fun PlayerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(DsR.string.player_guide_drawer), style = MaterialTheme.typography.headlineSmall)
                         IconButton(onClick = { showGuideDrawer = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(DsR.string.action_close))
+                            Icon(painterResource(DsR.drawable.ic_x_bold), contentDescription = stringResource(DsR.string.action_close))
                         }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -710,7 +694,7 @@ fun PlayerScreen(
                             val isCurrent = ch.playbackUrl == currentRequest.url
                             FocusableCard(
                                 onClick = { playChannelInPrimary(ch) },
-                                containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else LocalNovaExtendedColors.current.cardElevated,
+                                containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else LocalChillioExtendedColors.current.cardElevated,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(ch.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -835,10 +819,10 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PlayerChipAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun PlayerChipAction(iconRes: Int, label: String, onClick: () -> Unit) {
     Surface(
-        color = Color.White.copy(alpha = 0.14f),
-        shape = RoundedCornerShape(8.dp),
+        color = LocalChillioExtendedColors.current.glassSurface,
+        shape = androidx.compose.foundation.shape.CircleShape,
         modifier = Modifier.sizeIn(minHeight = 44.dp).clickable(onClick = onClick),
     ) {
         Row(
@@ -846,7 +830,7 @@ private fun PlayerChipAction(icon: androidx.compose.ui.graphics.vector.ImageVect
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
             Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
