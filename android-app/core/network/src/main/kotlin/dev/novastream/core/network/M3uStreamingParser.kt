@@ -1,0 +1,86 @@
+package dev.novastream.core.network
+
+import java.io.BufferedReader
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.nio.charset.StandardCharsets
+
+data class M3uEntry(
+    val name: String, val url: String, val groupTitle: String, val tvgId: String?,
+    val tvgName: String?, val tvgLogo: String?, val catchupHours: Int,
+    val is4k: Boolean, val isAdult: Boolean, val index: Int,
+)
+
+data class M3uParseStats(val totalParsed: Int, val skippedInvalid: Int, val epgUrl: String?)
+
+object M3uStreamingParser {
+    private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
+    private val adultRegex = Regex("""(?i)\b(adult|xxx|18\+|nsfw|porn)\b""")
+    private val fourKRegex = Regex("""(?i)\b(4k|uhd|2160p|hdr10|dolby\s*vision)\b""")
+
+    fun parse(inputStream: InputStream, batchSize: Int = 500, onBatch: suspend (List<M3uEntry>) -> Unit = {}): M3uParseStats {
+        val buffer = ArrayList<M3uEntry>(batchSize)
+        var skipped = 0; var total = 0; var epgUrl: String? = null
+        var pendingExtInf: String? = null; var pendingGroup: String? = null
+        BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8), 32 * 1024).use { reader ->
+            var line: String? = reader.readLine()
+            while (line != null) {
+                val trimmed = line.trim()
+                when {
+                    trimmed.isEmpty() -> Unit
+                    trimmed.startsWith("#EXTM3U", ignoreCase = true) -> {
+                        val attrs = parseAttrs(trimmed)
+                        epgUrl = attrs["url-tvg"] ?: attrs["x-tvg-url"]
+                    }
+                    trimmed.startsWith("#EXTINF:", ignoreCase = true) -> pendingExtInf = trimmed
+                    trimmed.startsWith("#EXTGRP:", ignoreCase = true) -> pendingGroup = trimmed.substringAfter(":").trim()
+                    trimmed.startsWith("#") -> Unit
+                    isSupportedStreamUrl(trimmed) -> {
+                        val entry = buildEntry(pendingExtInf, pendingGroup, trimmed, total)
+                        if (entry != null) {
+                            buffer.add(entry); total++
+                            if (buffer.size >= batchSize) { kotlinx.coroutines.runBlocking { onBatch(buffer.toList()) }; buffer.clear() }
+                        } else skipped++
+                        pendingExtInf = null; pendingGroup = null
+                    }
+                    else -> { skipped++; pendingExtInf = null; pendingGroup = null }
+                }
+                line = reader.readLine()
+            }
+        }
+        if (buffer.isNotEmpty()) { kotlinx.coroutines.runBlocking { onBatch(buffer.toList()) }; buffer.clear() }
+        return M3uParseStats(total, skipped, epgUrl)
+    }
+
+    fun parseToList(inputStream: InputStream): Pair<List<M3uEntry>, M3uParseStats> {
+        val out = ArrayList<M3uEntry>()
+        return out to parse(inputStream, batchSize = 1000) { out.addAll(it) }
+    }
+
+    private fun parseAttrs(header: String): Map<String, String> = HashMap<String, String>().apply {
+        attrRegex.findAll(header).forEach { put(it.groupValues[1].lowercase(), it.groupValues[2].trim()) }
+    }
+
+    private fun buildEntry(extInf: String?, fallbackGroup: String?, url: String, index: Int): M3uEntry? {
+        val attrs = extInf?.let(::parseAttrs) ?: emptyMap()
+        val displayTitle = extInf?.substringAfterLast(",", "")?.trim().orEmpty()
+        val tvgName = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
+        val finalName = displayTitle.ifBlank { tvgName ?: url.substringAfterLast("/").ifBlank { "Channel ${index + 1}" } }
+        val group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: fallbackGroup?.takeIf { it.isNotBlank() } ?: "Uncategorized"
+        val catchupHours = attrs["catchup-days"]?.toIntOrNull()?.times(24) ?: attrs["catchup-hours"]?.toIntOrNull() ?: 0
+        val combined = "$finalName $group"
+        return M3uEntry(
+            name = finalName, url = url, groupTitle = group,
+            tvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }, tvgName = tvgName,
+            tvgLogo = attrs["tvg-logo"]?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+            catchupHours = catchupHours.coerceAtLeast(0),
+            is4k = fourKRegex.containsMatchIn(combined), isAdult = adultRegex.containsMatchIn(combined), index = index,
+        )
+    }
+
+    private fun isSupportedStreamUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("rtsp://") ||
+            lower.startsWith("rtmp://") || lower.startsWith("udp://") || lower.startsWith("rtp://")
+    }
+}
