@@ -111,20 +111,19 @@ jobs:
             fi
           done
 
-      - name: Generate SHA256SUMS.txt
+      - name: Prepare Universal Debug APK
         run: |
+          APK="android-app/app/build/outputs/apk/debug/app-universal-debug.apk"
+          test -s "$APK"
           mkdir -p dist-artifacts
-          cp android-app/app/build/outputs/apk/debug/*.apk dist-artifacts/ || true
-          cp android-app/app/build/outputs/apk/release/*.apk dist-artifacts/ || true
-          cp android-app/app/build/outputs/bundle/release/*.aab dist-artifacts/ || true
-          (cd dist-artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          cp "$APK" dist-artifacts/app-universal-debug.apk
 
-      - name: Upload APKs, AAB & SHA256SUMS
+      - name: Upload Universal Debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: novastream-android-artifacts
-          path: dist-artifacts/
+          name: novastream-universal-debug
+          path: dist-artifacts/app-universal-debug.apk
           retention-days: 30
 
       - name: Upload test & lint reports
