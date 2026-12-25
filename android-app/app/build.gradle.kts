@@ -20,7 +20,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.novastream.iptv"
+        applicationId = "dev.novastream.chilphone"
         minSdk = 24
         targetSdk = 35
         versionCode = 1

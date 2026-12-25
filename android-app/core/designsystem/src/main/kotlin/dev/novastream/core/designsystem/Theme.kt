@@ -53,10 +53,47 @@ typealias NovaExtendedColors = ChillioExtendedColors
 
 // Brand & system highlights confirmed across classes.dex
 val ChillioAccentPink = Color(0xFFFF3E6A)
-val ChillioRatingGold = Color(0xFFFFCC00)
+val ChillioRatingGold = Color(0xFFF2C879)
 val ChillioGlassOverlay = Color(0x1AFFFFFF)
-val ChillioGlassBorder = Color(0x33FFFFFF)
+val ChillioGlassBorder = Color(0x26FFFFFF)
 val ChillioScrim = Color(0x80000000)
+
+// Chilphone portrait mobile tokens (VodMax-inspired dark obsidian layering)
+object ChilphoneColors {
+    val Obsidian = Color(0xFF0B0C10)
+    val Surface = Color(0xFF13151B)
+    val Raised = Color(0xFF1D2028)
+    val TextPrimary = Color(0xFFF5F5F7)
+    val TextSoft = Color(0xFFA9ABB5)
+    val TextFaint = Color(0xFF6E717C)
+    val ControlFill = Color(0x21FFFFFF)
+    val ControlFillStrong = Color(0x33FFFFFF)
+    val Accent = Color(0xFF00D6CA)
+    val AccentEnd = Color(0xFF00B8F5)
+    val AccentInk = Color(0xFF04262A)
+    val AccentSoft = Color(0x2E00D6CA)
+    val Hairline = Color(0x1FFFFFFF)
+    val LiveRed = Color(0xFFFF4D4F)
+    val Success = Color(0xFF7FD8AD)
+    val StarGold = Color(0xFFF2C879)
+}
+
+object ChilphoneRadii {
+    const val Panel = 22
+    const val Card = 14
+    const val Control = 10
+    const val Badge = 8
+}
+
+object ChilphoneSpacing {
+    const val Xs = 4
+    const val Sm = 8
+    const val Md = 12
+    const val Base = 16
+    const val Lg = 20
+    const val Xl = 24
+    const val Xxl = 32
+}
 
 private data class PaletteBundle(val scheme: ColorScheme, val extended: ChillioExtendedColors)
 
@@ -148,18 +185,18 @@ private val SystemDarkBundle = chillioPalette(
 
 // 2. MIDNIGHT -> Ljz4; (Pure OLED Black matching Theme.Chillio)
 private val MidnightBundle = chillioPalette(
-    primary = 0xFF0A84FF, onPrimary = 0xFFFFFFFF, text = 0xFFFFFFFF,
-    bg = 0xFF000000, surface = 0xFF141416,
-    danger = 0xFFFF453A, success = 0xFF30D158, info = 0xFF0A84FF, warning = 0xFFFFD60A,
-    muted = 0xFF8E8E93,
+    primary = 0xFF00D6CA, onPrimary = 0xFF04262A, text = 0xFFF5F5F7,
+    bg = 0xFF000000, surface = 0xFF0E1015,
+    danger = 0xFFFF4D4F, success = 0xFF7FD8AD, info = 0xFF0A84FF, warning = 0xFFF2C879,
+    muted = 0xFFA9ABB5,
 )
 
-// 3. BLURISH -> Lub0; (Chillio 1.4.0 default enum Ljs;.w, pure black Theme.Chillio backdrop)
+// 3. BLURISH -> Lub0; (Chilphone default: deep obsidian layered dark theme)
 private val BlurishBundle = chillioPalette(
-    primary = 0xFFE0E0E0, onPrimary = 0xFF000000, text = 0xFFFFFFFF,
-    bg = 0xFF000000, surface = 0xFF1A1A1E,
-    danger = 0xFFFF3B30, success = 0xFF34C759, info = 0xFF007AFF, warning = 0xFFFFCC00,
-    muted = 0xFFA0A0A0, gradStart = 0xFF0C0C10, gradEnd = 0xFF000000,
+    primary = 0xFF00D6CA, onPrimary = 0xFF04262A, text = 0xFFF5F5F7,
+    bg = 0xFF0B0C10, surface = 0xFF13151B,
+    danger = 0xFFFF4D4F, success = 0xFF7FD8AD, info = 0xFF00B8F5, warning = 0xFFF2C879,
+    muted = 0xFFA9ABB5, gradStart = 0xFF101218, gradEnd = 0xFF0B0C10,
 )
 
 // 4. ORIGINAL -> Lf31;
