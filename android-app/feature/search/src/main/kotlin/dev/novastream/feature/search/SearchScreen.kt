@@ -25,6 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -107,7 +109,7 @@ fun SearchScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(result.liveChannels, key = { "${it.serverId}_${it.id}" }) { ch ->
                                     ChillioFocusCard(
-                                        onClick = { onPlay(PlaybackRequest("live_${ch.serverId}_${ch.id}", MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true)) },
+                                        onClick = { onPlay(PlaybackRequest("live_${ch.serverId}_${ch.id}", MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId)) },
                                         modifier = Modifier.width(190.dp).height(64.dp),
                                     ) {
                                         Text(ch.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
@@ -148,7 +150,7 @@ fun SearchScreen(
                 if (epgResults.isNotEmpty()) {
                     item("s_epg") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ChillioSectionHeader(stringResource(DsR.string.search_section_now_playing), iconRes = DsR.drawable.ic_clock_bold)
+                            ChillioSectionHeader(stringResource(DsR.string.search_epg_results), iconRes = DsR.drawable.ic_clock_bold)
                             epgResults.take(12).forEach { prog ->
                                 Row {
                                     Text(prog.title, color = Color.White, style = MaterialTheme.typography.bodyMedium)

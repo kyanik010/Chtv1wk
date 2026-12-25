@@ -60,4 +60,25 @@ class M3uStreamingParserTest {
         assertEquals(1200, stats.totalParsed)
         assertEquals(listOf(500, 500, 200), batchSizes)
     }
+
+    @Test
+    fun parseToList_classifiesMovieEntriesAndLiveEntries() {
+        val m3u = """
+            #EXTM3U
+            #EXTINF:-1 group-title="Movies HD",Inception (2010)
+            https://vod.example.com/movies/inception.mp4
+            #EXTINF:-1 group-title="أفلام عربية",Arabic Film
+            https://vod.example.com/movies/arabic.mkv?token=abc
+            #EXTINF:-1 group-title="General",Classic Feature
+            https://vod.example.com/movie/12345.m3u8
+            #EXTINF:-1 group-title="News",Live Breaking News
+            https://live.example.com/news.m3u8
+        """.trimIndent()
+        val (entries, stats) = M3uStreamingParser.parseToList(ByteArrayInputStream(m3u.toByteArray(Charsets.UTF_8)))
+        assertEquals(4, stats.totalParsed)
+        assertEquals(M3uEntryType.MOVIE, entries[0].entryType)
+        assertEquals(M3uEntryType.MOVIE, entries[1].entryType)
+        assertEquals(M3uEntryType.MOVIE, entries[2].entryType)
+        assertEquals(M3uEntryType.LIVE, entries[3].entryType)
+    }
 }

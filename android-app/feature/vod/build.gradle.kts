@@ -17,6 +17,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
+    implementation(project(":core:player-api"))
     implementation(project(":data:accounts"))
     implementation(project(":data:profiles"))
 }

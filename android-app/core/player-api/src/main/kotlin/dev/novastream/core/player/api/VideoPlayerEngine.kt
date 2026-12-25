@@ -12,7 +12,16 @@ import kotlinx.coroutines.flow.StateFlow
 
 data class MediaTrackInfo(val id: String, val label: String, val language: String?, val isSelected: Boolean, val groupIndex: Int, val trackIndex: Int)
 
-data class PlaybackStats(val videoWidth: Int = 0, val videoHeight: Int = 0, val videoBitrateKbps: Int = 0, val droppedFrames: Int = 0, val codecName: String = "", val bufferHealthMs: Long = 0L)
+data class PlaybackStats(
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val videoBitrateKbps: Int = 0,
+    val droppedFrames: Int = 0,
+    val codecName: String = "",
+    val audioCodecName: String = "",
+    val videoFps: Float = 0f,
+    val bufferHealthMs: Long = 0L,
+)
 
 data class PlaybackUiSnapshot(
     val engineType: PlayerEngineType = PlayerEngineType.MEDIA3,
@@ -26,6 +35,8 @@ data class PlaybackUiSnapshot(
     val audioTracks: List<MediaTrackInfo> = emptyList(),
     val subtitleTracks: List<MediaTrackInfo> = emptyList(),
     val subtitlesEnabled: Boolean = true,
+    val subtitleStyle: SubtitleStyle = SubtitleStyle(),
+    val externalSubtitleUri: String? = null,
     val stats: PlaybackStats = PlaybackStats(),
     val errorMessage: String? = null,
     val shouldFallback: Boolean = false,
@@ -46,6 +57,9 @@ interface VideoPlayerEngine {
     fun setAspectRatio(mode: AspectRatioMode)
     fun setSubtitlesEnabled(enabled: Boolean)
     fun applySubtitleStyle(style: SubtitleStyle)
+    fun setExternalSubtitle(uri: String?, mimeType: String?) = Unit
+    fun setAutoFrameRateEnabled(enabled: Boolean) = Unit
+    fun setFtpCredentials(username: String, password: String) = Unit
     fun selectAudioTrack(track: MediaTrackInfo)
     fun selectSubtitleTrack(track: MediaTrackInfo)
     fun retry()

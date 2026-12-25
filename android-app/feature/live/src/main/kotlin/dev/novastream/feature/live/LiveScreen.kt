@@ -73,7 +73,10 @@ fun LiveScreen(
     val scope = rememberCoroutineScope()
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val categories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
+    val rawCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
+    val categories = remember(rawCategories, prefs.hiddenCategoryIds) {
+        rawCategories.filter { cat -> "live_${cat.serverId}_${cat.id}" !in prefs.hiddenCategoryIds }
+    }
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
 
     var drawerOpen by remember { mutableStateOf(true) }
@@ -82,8 +85,9 @@ fun LiveScreen(
 
     val rawChannels by accountRepository.observeLiveChannels(selectedCategory, prefs.hideAdultContent).collectAsState(initial = emptyList())
     val favKeys = remember(favorites) { favorites.filter { it.itemType == MediaItemType.LIVE }.map { it.itemKey }.toSet() }
-    val channels = remember(rawChannels, onlyFavorites, favKeys) {
-        if (onlyFavorites) rawChannels.filter { "live_${it.serverId}_${it.id}" in favKeys } else rawChannels
+    val channels = remember(rawChannels, onlyFavorites, favKeys, prefs.hiddenCategoryIds) {
+        val visible = rawChannels.filter { ch -> "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds }
+        if (onlyFavorites) visible.filter { "live_${it.serverId}_${it.id}" in favKeys } else visible
     }
 
     // BackHandler toggles drawer like Chillio ("LiveScreen navigate to drawer")
@@ -184,7 +188,7 @@ fun LiveScreen(
                             val isFav = itemKey in favKeys
                             ChillioFocusCard(
                                 onClick = {
-                                    onPlay(PlaybackRequest(itemKey, MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true))
+                                    onPlay(PlaybackRequest(itemKey, MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId))
                                 },
                                 contentPadding = 8.dp,
                             ) {

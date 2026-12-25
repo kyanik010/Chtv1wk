@@ -27,13 +27,22 @@ import dev.novastream.core.network.HttpClientFactory
 import dev.novastream.core.network.M3uStreamingParser
 import dev.novastream.core.network.WebDavClient
 import dev.novastream.core.network.XtreamApiClient
+import android.util.Base64
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.util.UUID
+
+data class PlaybackAuth(
+    val headers: Map<String, String> = emptyMap(),
+    val ftpUsername: String = "",
+    val ftpPassword: String = "",
+    val userAgent: String? = null,
+)
 
 class AccountRepository(
     mediaDb: MediaContentDatabase,
@@ -81,6 +90,47 @@ class AccountRepository(
         dao.observeSeriesEpisodes(serverId, seriesId).map { list ->
             list.map { VodEpisode(it.id, it.serverId, it.seriesId, it.seasonNumber, it.episodeNumber, it.title, it.overview, it.stillUrl, it.streamExtension, it.playbackUrl, it.runtimeMinutes) }
         }
+
+    suspend fun buildPlaybackAuth(serverId: Long): PlaybackAuth = withContext(dispatchers.io) {
+        val server = dao.observeServers().first().firstOrNull { it.id == serverId } ?: return@withContext PlaybackAuth()
+        val account = prefsStore.accounts.first().firstOrNull { it.id == server.identifier } ?: return@withContext PlaybackAuth()
+        val creds = loadCredentials(account.id)
+        when (account.type) {
+            AccountType.WEBDAV -> {
+                val headers = if (creds.username.isNotBlank()) {
+                    val raw = "${creds.username}:${creds.password}".toByteArray(Charsets.UTF_8)
+                    val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
+                    mapOf("Authorization" to "Basic $encoded")
+                } else emptyMap()
+                PlaybackAuth(headers = headers, userAgent = account.userAgent)
+            }
+            AccountType.FTP -> PlaybackAuth(
+                ftpUsername = creds.username.ifBlank { "anonymous" },
+                ftpPassword = creds.password,
+                userAgent = account.userAgent,
+            )
+            else -> PlaybackAuth(userAgent = account.userAgent)
+        }
+    }
+
+    suspend fun updateAccountMetadata(
+        accountId: String,
+        nickname: String,
+        serverUrl: String,
+        epgUrl: String?,
+        userAgent: String?,
+    ) = withContext(dispatchers.io) {
+        prefsStore.updateAccounts { list ->
+            list.map {
+                if (it.id == accountId) it.copy(
+                    nickname = nickname.trim().ifBlank { it.nickname },
+                    serverUrl = serverUrl.trim().ifBlank { it.serverUrl },
+                    epgUrl = epgUrl?.trim()?.takeIf { u -> u.isNotBlank() },
+                    userAgent = userAgent?.trim()?.takeIf { ua -> ua.isNotBlank() },
+                ) else it
+            }
+        }
+    }
 
     suspend fun loadCredentials(accountId: String): AccountCredentials = withContext(dispatchers.io) {
         AccountCredentials(secretStore.getSecret("acct_${accountId}_user").orEmpty(), secretStore.getSecret("acct_${accountId}_pass").orEmpty())
@@ -155,16 +205,25 @@ class AccountRepository(
                     dao.upsertServerContent(ServerContentEntity(serverId, "ALL", now, 0L))
                 }
                 AccountType.M3U_URL, AccountType.M3U_FILE -> {
-                    dao.clearCategories(serverId, CategoryMediaType.LIVE.name); dao.clearLiveStreams(serverId)
-                    val seenGroups = linkedMapOf<String, Int>()
+                    dao.clearCategories(serverId, CategoryMediaType.LIVE.name)
+                    dao.clearCategories(serverId, CategoryMediaType.MOVIE.name)
+                    dao.clearLiveStreams(serverId)
+                    dao.clearVideos(serverId)
+                    val seenLiveGroups = linkedMapOf<String, Int>()
+                    val seenMovieGroups = linkedMapOf<String, Int>()
                     val stats = if (account.type == AccountType.M3U_FILE && !inlineM3uContent.isNullOrBlank()) {
-                        M3uStreamingParser.parse(ByteArrayInputStream(inlineM3uContent.toByteArray(Charsets.UTF_8))) { persistM3uBatch(serverId, now, it, seenGroups) }
+                        M3uStreamingParser.parse(ByteArrayInputStream(inlineM3uContent.toByteArray(Charsets.UTF_8))) { persistM3uBatch(serverId, now, it, seenLiveGroups, seenMovieGroups) }
                     } else {
-                        HttpClientFactory.streamGet(okHttpClient, account.serverUrl, account.userAgent) { s -> M3uStreamingParser.parse(s) { persistM3uBatch(serverId, now, it, seenGroups) } }
+                        HttpClientFactory.streamGet(okHttpClient, account.serverUrl, account.userAgent) { s -> M3uStreamingParser.parse(s) { persistM3uBatch(serverId, now, it, seenLiveGroups, seenMovieGroups) } }
                     }
-                    dao.insertCategories(seenGroups.entries.map { (name, order) -> IptvCategoryEntity(name, serverId, name, order, CategoryMediaType.LIVE.name) })
+                    if (seenLiveGroups.isNotEmpty()) {
+                        dao.insertCategories(seenLiveGroups.entries.map { (name, order) -> IptvCategoryEntity(name, serverId, name, order, CategoryMediaType.LIVE.name) })
+                    }
+                    if (seenMovieGroups.isNotEmpty()) {
+                        dao.insertCategories(seenMovieGroups.entries.map { (name, order) -> IptvCategoryEntity(name, serverId, name, order, CategoryMediaType.MOVIE.name) })
+                    }
                     if (updated.epgUrl.isNullOrBlank() && !stats.epgUrl.isNullOrBlank()) updated = updated.copy(epgUrl = stats.epgUrl)
-                    dao.upsertServerContent(ServerContentEntity(serverId, "LIVE", now, 0L))
+                    dao.upsertServerContent(ServerContentEntity(serverId, if (seenMovieGroups.isNotEmpty()) "ALL" else "LIVE", now, 0L))
                 }
                 AccountType.WEBDAV -> {
                     val files = webDavClient.listVideoFiles(account.serverUrl, creds.username, creds.password)
@@ -206,10 +265,27 @@ class AccountRepository(
         }
     }
 
-    private suspend fun persistM3uBatch(serverId: Long, now: Long, batch: List<dev.novastream.core.network.M3uEntry>, seenGroups: LinkedHashMap<String, Int>) {
-        dao.insertLiveStreams(batch.map { e ->
-            seenGroups.putIfAbsent(e.groupTitle, seenGroups.size)
-            IptvLiveStreamEntity("m3u_${e.index}", e.name, serverId, e.isAdult, e.is4k, now, e.groupTitle, e.tvgLogo, e.url, e.tvgId, e.index, "${serverId}_m3u_${e.index}", e.catchupHours)
-        })
+    private suspend fun persistM3uBatch(
+        serverId: Long,
+        now: Long,
+        batch: List<dev.novastream.core.network.M3uEntry>,
+        seenLiveGroups: LinkedHashMap<String, Int>,
+        seenMovieGroups: LinkedHashMap<String, Int>,
+    ) {
+        val liveEntries = batch.filter { it.entryType == dev.novastream.core.network.M3uEntryType.LIVE }
+        val movieEntries = batch.filter { it.entryType == dev.novastream.core.network.M3uEntryType.MOVIE }
+        if (liveEntries.isNotEmpty()) {
+            dao.insertLiveStreams(liveEntries.map { e ->
+                seenLiveGroups.putIfAbsent(e.groupTitle, seenLiveGroups.size)
+                IptvLiveStreamEntity("m3u_${e.index}", e.name, serverId, e.isAdult, e.is4k, now, e.groupTitle, e.tvgLogo, e.url, e.tvgId, e.index, "${serverId}_m3u_${e.index}", e.catchupHours)
+            })
+        }
+        if (movieEntries.isNotEmpty()) {
+            dao.insertVideos(movieEntries.map { e ->
+                seenMovieGroups.putIfAbsent(e.groupTitle, seenMovieGroups.size)
+                val ext = e.url.substringBefore("?").substringAfterLast(".", "mp4").take(6).ifBlank { "mp4" }
+                IptvVideoEntity("m3u_mov_${e.index}", serverId, e.name, e.groupTitle, ext, e.url, posterUrl = e.tvgLogo, additionTimestamp = now)
+            })
+        }
     }
 }

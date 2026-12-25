@@ -1,6 +1,8 @@
 package dev.novastream.feature.onboarding
 
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +42,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,6 +60,8 @@ import dev.novastream.core.designsystem.ChillioAccountIcon
 import dev.novastream.core.designsystem.ChillioBrandLogo
 import dev.novastream.core.designsystem.ChillioFocusCard
 import dev.novastream.core.designsystem.ChillioGlassPill
+import dev.novastream.core.designsystem.ChillioOutlinedButton
+import dev.novastream.core.designsystem.ChillioPrimaryButton
 import dev.novastream.core.designsystem.ChillioSectionHeader
 import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
@@ -86,7 +94,9 @@ fun OnboardingScreen(
     onAddAccount: () -> Unit,
 ) {
     val extended = LocalChillioExtendedColors.current
-    val qrBitmap = remember { generateQrBitmap("chillio://play") }
+    val qrBitmap = remember { generateQrBitmap("https://chillio.app") }
+    val primaryCtaFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { primaryCtaFocus.requestFocus() } }
 
     Row(
         modifier = Modifier
@@ -134,24 +144,16 @@ fun OnboardingScreen(
 
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_add_account),
                     onClick = onAddAccount,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                    modifier = Modifier.sizeIn(minHeight = 48.dp),
-                ) {
-                    Icon(painterResource(DsR.drawable.ic_plus_bold), contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(DsR.string.action_add_account), fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
+                    iconRes = DsR.drawable.ic_plus_bold,
+                    modifier = Modifier.focusRequester(primaryCtaFocus),
+                )
+                ChillioOutlinedButton(
+                    text = stringResource(DsR.string.action_get_started),
                     onClick = onGetStarted,
-                    shape = CircleShape,
-                    border = BorderStroke(1.dp, extended.glassBorder),
-                    modifier = Modifier.sizeIn(minHeight = 48.dp),
-                ) {
-                    Text(stringResource(DsR.string.action_get_started), color = Color.White)
-                }
+                )
             }
         }
 
@@ -251,6 +253,19 @@ fun AddAccountScreen(
     var password by remember { mutableStateOf("") }
     var userAgent by remember { mutableStateOf("") }
     var inlineM3u by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val m3uFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()?.let { text ->
+                inlineM3u = text
+                if (nickname.isBlank()) nickname = "Local M3U"
+            }
+        }
+    }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -356,10 +371,16 @@ fun AddAccountScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (selectedType == AccountType.M3U_FILE) {
+                    ChillioOutlinedButton(
+                        text = stringResource(DsR.string.vod_m3u_pick_file),
+                        onClick = { m3uFileLauncher.launch(arrayOf("*/*")) },
+                        iconRes = DsR.drawable.ic_folder_bold,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     OutlinedTextField(
                         value = inlineM3u,
                         onValueChange = { inlineM3u = it },
-                        label = { Text("#EXTM3U content") },
+                        label = { Text(stringResource(DsR.string.vod_m3u_paste_hint)) },
                         minLines = 5,
                         maxLines = 8,
                         modifier = Modifier.fillMaxWidth(),

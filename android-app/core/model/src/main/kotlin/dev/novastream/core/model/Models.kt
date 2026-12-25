@@ -129,7 +129,13 @@ enum class MediaDetailsStylePreference { IMMERSIVE, COMPACT }
 @Serializable enum class MediaSortOrder { PROVIDER, ALPHABETICAL, DATE_ADDED, DATE_RELEASED, RATING }
 
 @Serializable
-data class SubtitleStyle(val fontSizeSp: Float = 18f, val textColorArgb: Long = 0xFFFFFFFFL, val backgroundAlpha: Float = 0.55f, val bold: Boolean = false)
+data class SubtitleStyle(
+    val fontSizeSp: Float = 18f,
+    val textColorArgb: Long = 0xFFFFFFFFL,
+    val backgroundAlpha: Float = 0.55f,
+    val bold: Boolean = false,
+    val bottomPaddingFraction: Float = 0.08f,
+)
 
 @Serializable
 data class PlayerPreferences(
@@ -175,10 +181,15 @@ data class AppPreferences(
     val mediaDetailsStyle: MediaDetailsStylePreference = MediaDetailsStylePreference.IMMERSIVE,
     val autoSelectProfileId: String? = null,
     val openSubtitlesLanguage: String = "en",
+    val hiddenCategoryIds: Set<String> = emptySet(),
 )
 
 data class PlaybackRequest(
     val itemKey: String, val itemType: MediaItemType, val title: String,
     val subtitle: String? = null, val url: String, val posterUrl: String? = null,
     val startPositionMs: Long = 0L, val isLive: Boolean = false, val userAgent: String? = null,
+    val serverId: Long? = null,
+    val seriesId: String? = null,
+    val currentEpisodeId: String? = null,
+    val headers: Map<String, String> = emptyMap(),
 )

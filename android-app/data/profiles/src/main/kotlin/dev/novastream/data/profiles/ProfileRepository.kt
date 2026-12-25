@@ -45,6 +45,59 @@ class ProfileRepository(private val prefsStore: LocalPreferencesStore) {
     }
 
     suspend fun setActiveProfile(profileId: String) = prefsStore.updateAppPreferences { it.copy(activeProfileId = profileId) }
+
+    suspend fun updateProfile(profileId: String, name: String, avatarKey: String) {
+        val cleanName = name.trim()
+        prefsStore.updateProfiles { list ->
+            list.map {
+                if (it.id == profileId) it.copy(name = cleanName.ifBlank { it.name }, avatarKey = avatarKey) else it
+            }
+        }
+    }
+
+    suspend fun changeProfilePin(profileId: String, newPin: String?) {
+        val clean = newPin?.trim().orEmpty()
+        val hashed = if (clean.length >= 4) PasscodeHasher.hash(clean) else null
+        prefsStore.updateProfiles { list ->
+            list.map {
+                if (it.id == profileId) it.copy(passcodeHash = hashed?.hashHex, passcodeSalt = hashed?.saltHex) else it
+            }
+        }
+    }
+
+    suspend fun deleteProfile(profileId: String): Boolean {
+        val current = prefsStore.profiles.first()
+        if (current.size <= 1) return false
+        val remaining = current.filterNot { it.id == profileId }
+        if (remaining.size == current.size) return false
+        prefsStore.updateProfiles { remaining }
+        prefsStore.updateAppPreferences { prefs ->
+            prefs.copy(
+                activeProfileId = if (prefs.activeProfileId == profileId) remaining.firstOrNull()?.id else prefs.activeProfileId,
+                autoSelectProfileId = if (prefs.autoSelectProfileId == profileId) null else prefs.autoSelectProfileId,
+            )
+        }
+        prefsStore.updateFavorites { list -> list.filterNot { it.profileId == profileId } }
+        prefsStore.updateWatchStates { list -> list.filterNot { it.profileId == profileId } }
+        prefsStore.updateCustomFolders { list -> list.filterNot { it.profileId == profileId } }
+        return true
+    }
+
+    suspend fun clearAutoSelectIfInvalid() {
+        val prefs = prefsStore.appPreferences.first()
+        val autoId = prefs.autoSelectProfileId ?: return
+        val profiles = prefsStore.profiles.first()
+        if (profiles.none { it.id == autoId }) {
+            prefsStore.updateAppPreferences { it.copy(autoSelectProfileId = null) }
+        }
+    }
+
+    suspend fun toggleHiddenCategory(categoryKey: String) {
+        prefsStore.updateAppPreferences { prefs ->
+            val updated = if (categoryKey in prefs.hiddenCategoryIds) prefs.hiddenCategoryIds - categoryKey else prefs.hiddenCategoryIds + categoryKey
+            prefs.copy(hiddenCategoryIds = updated)
+        }
+    }
     suspend fun updatePreferences(transform: (AppPreferences) -> AppPreferences) = prefsStore.updateAppPreferences(transform)
 
     suspend fun toggleFavorite(profileId: String, itemKey: String, itemType: MediaItemType, title: String, posterUrl: String? = null, playbackUrl: String? = null) {
@@ -67,6 +120,16 @@ class ProfileRepository(private val prefsStore: LocalPreferencesStore) {
     suspend fun addItemToFolder(folderId: String, itemKey: String) {
         prefsStore.updateCustomFolders { list ->
             list.map { if (it.id == folderId && itemKey !in it.itemKeys) it.copy(itemKeys = it.itemKeys + itemKey) else it }
+        }
+    }
+
+    suspend fun toggleItemInFolder(folderId: String, itemKey: String) {
+        prefsStore.updateCustomFolders { list ->
+            list.map {
+                if (it.id != folderId) it
+                else if (itemKey in it.itemKeys) it.copy(itemKeys = it.itemKeys - itemKey)
+                else it.copy(itemKeys = it.itemKeys + itemKey)
+            }
         }
     }
 }

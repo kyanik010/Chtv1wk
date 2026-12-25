@@ -57,6 +57,9 @@ interface EpgDao {
     fun observeSources(): Flow<List<EpgSourceEntity>>
     @Query("DELETE FROM epg_source WHERE server_id = :serverId")
     suspend fun deleteSourcesForServer(serverId: Long)
+
+    @Query("DELETE FROM epg_source WHERE id = :sourceId")
+    suspend fun deleteSourceById(sourceId: Long)
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChannels(channels: List<EpgChannelEntity>)
     @Insert(onConflict = OnConflictStrategy.REPLACE)

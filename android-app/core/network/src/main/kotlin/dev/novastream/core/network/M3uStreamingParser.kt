@@ -5,10 +5,13 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 
+enum class M3uEntryType { LIVE, MOVIE }
+
 data class M3uEntry(
     val name: String, val url: String, val groupTitle: String, val tvgId: String?,
     val tvgName: String?, val tvgLogo: String?, val catchupHours: Int,
     val is4k: Boolean, val isAdult: Boolean, val index: Int,
+    val entryType: M3uEntryType = M3uEntryType.LIVE,
 )
 
 data class M3uParseStats(val totalParsed: Int, val skippedInvalid: Int, val epgUrl: String?)
@@ -17,6 +20,8 @@ object M3uStreamingParser {
     private val attrRegex = Regex("""([a-zA-Z0-9_-]+)="([^"]*)"""")
     private val adultRegex = Regex("""(?i)\b(adult|xxx|18\+|nsfw|porn)\b""")
     private val fourKRegex = Regex("""(?i)\b(4k|uhd|2160p|hdr10|dolby\s*vision)\b""")
+    private val movieGroupRegex = Regex("""(?i)\b(movies?|films?|vod|cinema|أفلام|افلام)\b""")
+    private val movieExtRegex = Regex("""(?i)\.(mp4|mkv|avi|mov|webm|m4v)(\?.*)?$""")
 
     fun parse(inputStream: InputStream, batchSize: Int = 500, onBatch: suspend (List<M3uEntry>) -> Unit = {}): M3uParseStats {
         val buffer = ArrayList<M3uEntry>(batchSize)
@@ -75,7 +80,15 @@ object M3uStreamingParser {
             tvgLogo = attrs["tvg-logo"]?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
             catchupHours = catchupHours.coerceAtLeast(0),
             is4k = fourKRegex.containsMatchIn(combined), isAdult = adultRegex.containsMatchIn(combined), index = index,
+            entryType = if (isMovieEntry(url, group)) M3uEntryType.MOVIE else M3uEntryType.LIVE,
         )
+    }
+
+    private fun isMovieEntry(url: String, group: String): Boolean {
+        val lower = url.lowercase()
+        if (lower.contains("/movie/") || lower.contains("/vod/")) return true
+        if (movieExtRegex.containsMatchIn(lower)) return true
+        return movieGroupRegex.containsMatchIn(group) && !lower.endsWith(".m3u8") && !lower.endsWith(".ts")
     }
 
     private fun isSupportedStreamUrl(url: String): Boolean {

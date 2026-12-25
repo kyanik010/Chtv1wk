@@ -58,6 +58,26 @@ class EpgRepository(epgDatabase: EpgDatabase, private val okHttpClient: OkHttpCl
         channels to grouped
     }
 
+    suspend fun deleteSource(sourceId: Long) = withContext(dispatchers.io) {
+        dao.deleteSourceById(sourceId)
+    }
+
+    suspend fun getNowAndNextMap(nowMs: Long = System.currentTimeMillis()): Map<String, Pair<EpgProgram?, EpgProgram?>> = withContext(dispatchers.io) {
+        val window = dao.getProgramsInWindow(nowMs - 60_000L, nowMs + 6 * 3600_000L, limit = 4000)
+        window.groupBy { it.channelUid }.mapValues { (_, list) ->
+            val mapped = list.sortedBy { it.startDate }.map {
+                EpgProgram(it.id, it.channelUid, it.title, it.description, it.startDate, it.endDate, it.imageUrl)
+            }
+            val current = mapped.firstOrNull { nowMs in it.startEpochMs..it.endEpochMs }
+            val next = if (current != null) {
+                mapped.firstOrNull { it.startEpochMs >= current.endEpochMs }
+            } else {
+                mapped.firstOrNull { it.startEpochMs > nowMs }
+            }
+            current to next
+        }
+    }
+
     suspend fun searchPrograms(query: String): List<EpgProgram> = withContext(dispatchers.io) {
         if (query.trim().length < 2) emptyList()
         else dao.searchPrograms(query.trim(), System.currentTimeMillis()).map { EpgProgram(it.id, it.channelUid, it.title, it.description, it.startDate, it.endDate, it.imageUrl) }

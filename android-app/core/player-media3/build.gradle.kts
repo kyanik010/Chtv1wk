@@ -23,5 +23,6 @@ dependencies {
     implementation(libs.media3.exoplayer.smoothstreaming)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.okhttp)
+    implementation(libs.commons.net)
     implementation(libs.kotlinx.coroutines.core)
 }

@@ -219,6 +219,7 @@ private val GoldmemberBundle = chillioPalette(
 )
 
 val LocalChillioExtendedColors = staticCompositionLocalOf { BlurishBundle.extended }
+val LocalChillioAppTheme = staticCompositionLocalOf { AppTheme.BLURISH }
 val LocalNovaExtendedColors = LocalChillioExtendedColors
 val LocalDeviceProfile = staticCompositionLocalOf {
     DeviceProfile(false, true, 915, LandscapeWidthClass.MEDIUM, EffectiveInputMode.TOUCH, false)
@@ -293,6 +294,7 @@ fun ChillioTheme(
     val direction = if (language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(
         LocalChillioExtendedColors provides bundle.extended,
+        LocalChillioAppTheme provides appTheme,
         LocalDeviceProfile provides deviceProfile,
         LocalLayoutDirection provides direction,
     ) {

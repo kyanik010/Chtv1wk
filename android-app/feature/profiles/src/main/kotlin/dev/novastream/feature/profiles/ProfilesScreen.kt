@@ -42,6 +42,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -53,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import dev.novastream.core.designsystem.ChillioBrandLogo
 import dev.novastream.core.designsystem.ChillioFocusCard
 import dev.novastream.core.designsystem.ChillioGlassPill
+import dev.novastream.core.designsystem.ChillioOutlinedButton
+import dev.novastream.core.designsystem.ChillioPrimaryButton
 import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.model.AppPreferences
@@ -87,6 +91,15 @@ fun ProfilesScreen(
 
     var showCreate by remember { mutableStateOf(false) }
     var showAvatarGrid by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var editName by remember { mutableStateOf("") }
+    var editAvatar by remember { mutableStateOf("orbit") }
+    var editPinProfile by remember { mutableStateOf<Profile?>(null) }
+    var editPinValue by remember { mutableStateOf("") }
+    var deletingProfile by remember { mutableStateOf<Profile?>(null) }
+    var profileNotice by remember { mutableStateOf<String?>(null) }
+    val firstFocus = remember { FocusRequester() }
+    val cannotDeleteLastMsg = stringResource(DsR.string.profile_cannot_delete_last)
     var newName by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var newAvatar by remember { mutableStateOf("orbit") }
@@ -189,6 +202,36 @@ fun ProfilesScreen(
                             }
                         },
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.profile_edit),
+                            iconRes = DsR.drawable.ic_pencil_simple_bold,
+                            onClick = {
+                                editingProfile = profile
+                                editName = profile.name
+                                editAvatar = profile.avatarKey
+                            },
+                        )
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.profile_change_pin),
+                            iconRes = DsR.drawable.ic_lock_fill,
+                            onClick = {
+                                editPinProfile = profile
+                                editPinValue = ""
+                            },
+                        )
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.action_delete),
+                            iconRes = DsR.drawable.ic_trash_bold,
+                            onClick = {
+                                if (profiles.size <= 1) {
+                                    profileNotice = cannotDeleteLastMsg
+                                } else {
+                                    deletingProfile = profile
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -357,6 +400,131 @@ fun ProfilesScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingPinProfile = null }) { Text(stringResource(DsR.string.action_cancel), color = Color.White) }
+            },
+        )
+    }
+
+    profileNotice?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { profileNotice = null },
+            containerColor = extended.cardElevated,
+            text = { Text(msg, color = Color.White) },
+            confirmButton = {
+                TextButton(onClick = { profileNotice = null }) {
+                    Text(stringResource(DsR.string.action_close), color = Color.White)
+                }
+            },
+        )
+    }
+
+    editingProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingProfile = null },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.profile_edit), color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text(stringResource(DsR.string.profile_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(ChillioAvatarPresets) { (key, color) ->
+                            ChillioGlassPill(
+                                label = key,
+                                selected = editAvatar == key,
+                                accentColor = color,
+                                onClick = { editAvatar = key },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_save),
+                    onClick = {
+                        scope.launch {
+                            profileRepository.updateProfile(target.id, editName, editAvatar)
+                            editingProfile = null
+                        }
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { editingProfile = null }) {
+                    Text(stringResource(DsR.string.action_cancel), color = Color.White)
+                }
+            },
+        )
+    }
+
+    editPinProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editPinProfile = null },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.profile_change_pin), color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(DsR.string.profile_pin_clear_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extended.mutedText,
+                    )
+                    OutlinedTextField(
+                        value = editPinValue,
+                        onValueChange = { editPinValue = it.filter(Char::isDigit).take(6) },
+                        label = { Text(stringResource(DsR.string.passcode_set)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_save),
+                    onClick = {
+                        scope.launch {
+                            profileRepository.changeProfilePin(target.id, editPinValue.ifBlank { null })
+                            editPinProfile = null
+                        }
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { editPinProfile = null }) {
+                    Text(stringResource(DsR.string.action_cancel), color = Color.White)
+                }
+            },
+        )
+    }
+
+    deletingProfile?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingProfile = null },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.action_delete), color = Color.White) },
+            text = { Text(stringResource(DsR.string.profile_delete_confirm, target.name), color = Color.White) },
+            confirmButton = {
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_delete),
+                    onClick = {
+                        scope.launch {
+                            val deleted = profileRepository.deleteProfile(target.id)
+                            if (!deleted) profileNotice = cannotDeleteLastMsg
+                            deletingProfile = null
+                        }
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingProfile = null }) {
+                    Text(stringResource(DsR.string.action_cancel), color = Color.White)
+                }
             },
         )
     }

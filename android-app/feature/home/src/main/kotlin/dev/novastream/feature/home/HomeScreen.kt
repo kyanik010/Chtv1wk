@@ -38,6 +38,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalConfiguration
+import java.util.Locale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,9 +90,12 @@ fun HomeScreen(
     val extended = LocalChillioExtendedColors.current
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val channels by accountRepository.observeLiveChannels(null, prefs.hideAdultContent).collectAsState(initial = emptyList())
-    val movies by accountRepository.observeMovies().collectAsState(initial = emptyList())
-    val series by accountRepository.observeSeries().collectAsState(initial = emptyList())
+    val rawChannels by accountRepository.observeLiveChannels(null, prefs.hideAdultContent).collectAsState(initial = emptyList())
+    val rawMovies by accountRepository.observeMovies().collectAsState(initial = emptyList())
+    val rawSeries by accountRepository.observeSeries().collectAsState(initial = emptyList())
+    val channels = remember(rawChannels, prefs.hiddenCategoryIds) { rawChannels.filter { "live_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
+    val movies = remember(rawMovies, prefs.hiddenCategoryIds) { rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
+    val series = remember(rawSeries, prefs.hiddenCategoryIds) { rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     val watchStates by profileRepository.watchStates.collectAsState(initial = emptyList())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
 
@@ -143,7 +150,7 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(if (LocalConfiguration.current.screenHeightDp < 460) 168.dp else 210.dp)
                         .clip(RoundedCornerShape(20.dp))
                         .background(extended.cardElevated),
                 ) {
@@ -170,7 +177,7 @@ fun HomeScreen(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             featuredMovie.rating?.let { r ->
-                                ChillioRatingBadge("tmdb", String.format("%.1f", r))
+                                ChillioRatingBadge("tmdb", String.format(Locale.US, "%.1f", r))
                             }
                             featuredMovie.year?.let { y ->
                                 Surface(color = extended.glassSurface, shape = RoundedCornerShape(6.dp)) {
@@ -198,7 +205,7 @@ fun HomeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                             Button(
                                 onClick = {
-                                    onPlay(PlaybackRequest("movie_${featuredMovie.serverId}_${featuredMovie.id}", MediaItemType.MOVIE, featuredMovie.name, url = featuredMovie.playbackUrl, posterUrl = featuredMovie.posterUrl))
+                                    onPlay(PlaybackRequest("movie_${featuredMovie.serverId}_${featuredMovie.id}", MediaItemType.MOVIE, featuredMovie.name, url = featuredMovie.playbackUrl, posterUrl = featuredMovie.posterUrl, serverId = featuredMovie.serverId))
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
@@ -311,7 +318,7 @@ fun HomeScreen(
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(channels.take(16), key = { "${it.serverId}_${it.id}" }) { ch ->
                             ChillioFocusCard(
-                                onClick = { onPlay(PlaybackRequest("live_${ch.serverId}_${ch.id}", MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true)) },
+                                onClick = { onPlay(PlaybackRequest("live_${ch.serverId}_${ch.id}", MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId)) },
                                 contentPadding = 8.dp,
                                 modifier = Modifier.width(156.dp),
                             ) {

@@ -56,7 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.novastream.core.designsystem.ChillioExternalPlaybackDialog
 import dev.novastream.core.designsystem.ChillioFocusCard
+import dev.novastream.core.designsystem.ChillioOutlinedButton
+import dev.novastream.core.designsystem.ChillioPrimaryButton
 import dev.novastream.core.designsystem.ChillioGlassPill
 import dev.novastream.core.designsystem.ChillioPlaceholderBox
 import dev.novastream.core.designsystem.ChillioRatingBadge
@@ -71,6 +74,10 @@ import dev.novastream.core.model.MediaDetailsStylePreference
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.MediaSortOrder
 import dev.novastream.core.model.PlaybackRequest
+import dev.novastream.core.player.api.ExternalPlayerLauncher
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import java.util.Locale
 import dev.novastream.core.model.VodMovie
 import dev.novastream.core.model.VodSeries
 import dev.novastream.data.accounts.AccountRepository
@@ -84,8 +91,10 @@ fun MoviesScreen(
     onOpenMovieDetail: (Long, String) -> Unit,
 ) {
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val categories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
-    val allMovies by accountRepository.observeMovies().collectAsState(initial = emptyList())
+    val rawCategories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
+    val categories = remember(rawCategories, prefs.hiddenCategoryIds) { rawCategories.filter { "movie_${it.serverId}_${it.id}" !in prefs.hiddenCategoryIds } }
+    val rawMovies by accountRepository.observeMovies().collectAsState(initial = emptyList())
+    val allMovies = remember(rawMovies, prefs.hiddenCategoryIds) { rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     var selectedCat by remember { mutableStateOf<String?>(null) }
     var sort by remember { mutableStateOf(prefs.defaultSortOrder) }
 
@@ -140,8 +149,10 @@ fun SeriesScreen(
     onOpenSeriesDetail: (Long, String) -> Unit,
 ) {
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val categories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
-    val allSeries by accountRepository.observeSeries().collectAsState(initial = emptyList())
+    val rawCategories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
+    val categories = remember(rawCategories, prefs.hiddenCategoryIds) { rawCategories.filter { "series_${it.serverId}_${it.id}" !in prefs.hiddenCategoryIds } }
+    val rawSeries by accountRepository.observeSeries().collectAsState(initial = emptyList())
+    val allSeries = remember(rawSeries, prefs.hiddenCategoryIds) { rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     var selectedCat by remember { mutableStateOf<String?>(null) }
     var sort by remember { mutableStateOf(prefs.defaultSortOrder) }
 
@@ -241,7 +252,7 @@ private fun ChillioPosterTile(
                         modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
                     ) {
                         Text(
-                            String.format("%.1f", rating),
+                            String.format(Locale.US, "%.1f", rating),
                             color = extended.ratingGold,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -314,7 +325,7 @@ fun MovieDetailScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(m.name, style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    m.rating?.let { ChillioRatingBadge("tmdb", String.format("%.1f", it)) }
+                    m.rating?.let { ChillioRatingBadge("tmdb", String.format(Locale.US, "%.1f", it)) }
                     m.year?.let { ChillioGlassPill(it.toString()) }
                     if (m.genre.isNotBlank()) ChillioGlassPill(m.genre)
                 }
@@ -323,7 +334,7 @@ fun MovieDetailScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                     Button(
-                        onClick = { onPlay(PlaybackRequest(itemKey, MediaItemType.MOVIE, m.name, url = m.playbackUrl, posterUrl = m.posterUrl)) },
+                        onClick = { onPlay(PlaybackRequest(itemKey, MediaItemType.MOVIE, m.name, url = m.playbackUrl, posterUrl = m.posterUrl, serverId = m.serverId)) },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                         modifier = Modifier.sizeIn(minHeight = 46.dp),
@@ -358,21 +369,13 @@ fun MovieDetailScreen(
     }
 
     if (showExternalPicker) {
-        ExternalPlaybackDialog(
-            url = m.playbackUrl,
-            title = m.name,
-            onDismiss = { showExternalPicker = false },
-            onLaunchPackage = { pkg ->
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(Uri.parse(m.playbackUrl), "video/*")
-                        if (pkg != null) setPackage(pkg)
-                        putExtra("title", m.name)
-                    }
-                    context.startActivity(intent)
-                }
+        ChillioExternalPlaybackDialog(
+            targets = ExternalPlayerLauncher.supportedTargets.map { it.packageName to it.displayName },
+            onSelectTarget = { pkg ->
+                ExternalPlayerLauncher.launch(context, m.playbackUrl, m.name, pkg)
                 showExternalPicker = false
             },
+            onDismiss = { showExternalPicker = false },
         )
     }
 }
@@ -421,7 +424,7 @@ fun SeriesDetailScreen(
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(sr.name, style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        sr.rating?.let { ChillioRatingBadge("tmdb", String.format("%.1f", it)) }
+                        sr.rating?.let { ChillioRatingBadge("tmdb", String.format(Locale.US, "%.1f", it)) }
                         if (sr.airYear.isNotBlank()) ChillioGlassPill(sr.airYear)
                         if (sr.genre.isNotBlank()) ChillioGlassPill(sr.genre)
                     }
@@ -454,7 +457,7 @@ fun SeriesDetailScreen(
         items(seasonEps, key = { it.id }) { ep ->
             ChillioFocusCard(
                 onClick = {
-                    onPlay(PlaybackRequest("ep_${ep.serverId}_${ep.id}", MediaItemType.EPISODE, "${sr.name} • S${ep.seasonNumber}E${ep.episodeNumber}", subtitle = ep.title, url = ep.playbackUrl, posterUrl = ep.stillUrl ?: sr.posterUrl))
+                    onPlay(PlaybackRequest("ep_${ep.serverId}_${ep.seriesId}_${ep.id}", MediaItemType.EPISODE, "${sr.name} • S${ep.seasonNumber}E${ep.episodeNumber}", subtitle = ep.title, url = ep.playbackUrl, posterUrl = ep.stillUrl ?: sr.posterUrl, serverId = ep.serverId, seriesId = ep.seriesId, currentEpisodeId = ep.id))
                 },
                 contentPadding = 12.dp,
                 modifier = Modifier.fillMaxWidth(),
@@ -471,44 +474,4 @@ fun SeriesDetailScreen(
             }
         }
     }
-}
-
-/**
- * Restored Chillio ExternalPlaybackScreen chooser (VLC / MX Player / Just Player / mpv-android).
- */
-@Composable
-private fun ExternalPlaybackDialog(
-    url: String,
-    title: String,
-    onDismiss: () -> Unit,
-    onLaunchPackage: (String?) -> Unit,
-) {
-    val extended = LocalChillioExtendedColors.current
-    val players = listOf(
-        DsR.string.external_player_vlc to "org.videolan.vlc",
-        DsR.string.external_player_mx to "com.mxtech.videoplayer.ad",
-        DsR.string.external_player_just to "com.brouken.player",
-        DsR.string.external_player_mpv to "is.xyz.mpv",
-    )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = extended.cardElevated,
-        title = { Text(stringResource(DsR.string.external_player_title), color = Color.White) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = extended.mutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                players.forEach { (labelRes, pkg) ->
-                    ChillioFocusCard(onClick = { onLaunchPackage(pkg) }, contentPadding = 10.dp, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(labelRes), color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    }
-                }
-                ChillioFocusCard(onClick = { onLaunchPackage(null) }, contentPadding = 10.dp, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(DsR.string.action_play_external), color = extended.mutedText, style = MaterialTheme.typography.titleSmall)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(DsR.string.action_close), color = Color.White) }
-        },
-    )
 }

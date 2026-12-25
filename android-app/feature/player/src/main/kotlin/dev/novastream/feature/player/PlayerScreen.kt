@@ -3,20 +3,29 @@ package dev.novastream.feature.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,14 +42,15 @@ import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +69,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -69,6 +82,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -82,28 +96,45 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import coil3.compose.AsyncImage
 import dev.novastream.core.common.Formatters
+import dev.novastream.core.designsystem.ChillioExternalPlaybackDialog
+import dev.novastream.core.designsystem.ChillioGlassPill
+import dev.novastream.core.designsystem.ChillioOutlinedButton
+import dev.novastream.core.designsystem.ChillioPrimaryButton
 import dev.novastream.core.designsystem.FocusableCard
 import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.PulsingWaveLoader
 import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.model.AppPreferences
 import dev.novastream.core.model.AspectRatioMode
+import dev.novastream.core.model.CategoryMediaType
+import dev.novastream.core.model.EpgProgram
 import dev.novastream.core.model.LiveChannel
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
+import dev.novastream.core.model.SubtitleStyle
+import dev.novastream.core.model.VodEpisode
 import dev.novastream.core.model.WatchState
 import dev.novastream.core.player.api.ExternalPlayerLauncher
 import dev.novastream.core.player.media3.Media3PlayerEngine
 import dev.novastream.data.accounts.AccountRepository
+import dev.novastream.data.epg.EpgRepository
 import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
-private enum class PlayerDialog { NONE, AUDIO, SUBTITLES, ASPECT, SPEED, EXTERNAL, MULTIVIEW }
+private enum class PlayerDialog {
+    NONE, AUDIO, SUBTITLES, SUBTITLE_STYLE, ASPECT, SPEED, MULTIVIEW, EXTERNAL
+}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -117,6 +148,7 @@ fun PlayerScreen(
     request: PlaybackRequest,
     okHttpClient: OkHttpClient,
     accountRepository: AccountRepository,
+    epgRepository: EpgRepository,
     profileRepository: ProfileRepository,
     onBack: () -> Unit,
 ) {
@@ -127,29 +159,83 @@ fun PlayerScreen(
     val layoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val liveChannels by accountRepository.observeLiveChannels("ALL", prefs.hideAdultContent).collectAsState(initial = emptyList())
+    val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
+    val liveCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
+    val rawLiveChannels by accountRepository.observeLiveChannels("ALL", prefs.hideAdultContent).collectAsState(initial = emptyList())
+    val liveChannels = remember(rawLiveChannels, prefs.hiddenCategoryIds) {
+        rawLiveChannels.filter { ch ->
+            "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds
+        }
+    }
     val activeProfileId = prefs.activeProfileId ?: "default_profile"
+    val favoriteKeys = remember(favorites, activeProfileId) {
+        favorites.filter { it.profileId == activeProfileId }.map { it.itemKey }.toSet()
+    }
 
     var currentRequest by remember(request.itemKey, request.url) { mutableStateOf(request) }
     val primaryEngine = remember {
         Media3PlayerEngine(
             context = context,
             okHttpClient = okHttpClient,
-            maxReconnectAttempts = prefs.player.reconnectAttempts.coerceIn(1, 5),
+            maxReconnectAttempts = prefs.player.reconnectAttempts.coerceIn(0, 5),
             hardwareDecoding = prefs.player.hardwareDecoding,
         )
     }
     var secondaryEngine by remember { mutableStateOf<Media3PlayerEngine?>(null) }
-    var secondaryTitle by remember { mutableStateOf<String?>(null) }
+    var secondaryChannel by remember { mutableStateOf<LiveChannel?>(null) }
+    var multiViewQueue by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
 
     val snapshot by primaryEngine.state.collectAsState()
     var showOsd by remember { mutableStateOf(true) }
     var osdInteractionTick by remember { mutableIntStateOf(0) }
     var showGuideDrawer by remember { mutableStateOf(false) }
+    var guideCategoryFilter by remember { mutableStateOf("ALL") }
+    var nowNextMap by remember { mutableStateOf<Map<String, Pair<EpgProgram?, EpgProgram?>>>(emptyMap()) }
     var activeDialog by remember { mutableStateOf(PlayerDialog.NONE) }
     var showStats by remember { mutableStateOf(prefs.player.showPlaybackStats) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+
+    // Next-episode overlay state
+    val seriesEpisodesFlow = remember(currentRequest.serverId, currentRequest.seriesId) {
+        val sId = currentRequest.serverId
+        val srId = currentRequest.seriesId
+        if (sId != null && !srId.isNullOrBlank()) {
+            accountRepository.observeSeriesEpisodes(sId, srId)
+        } else {
+            flowOf(emptyList())
+        }
+    }
+    val seriesEpisodes by seriesEpisodesFlow.collectAsState(initial = emptyList())
+    val nextEpisode: VodEpisode? = remember(seriesEpisodes, currentRequest.currentEpisodeId) {
+        val curId = currentRequest.currentEpisodeId
+        if (curId.isNullOrBlank() || seriesEpisodes.isEmpty()) {
+            null
+        } else {
+            val sorted = seriesEpisodes.sortedWith(compareBy<VodEpisode>({ it.seasonNumber }, { it.episodeNumber }))
+            val idx = sorted.indexOfFirst { it.id == curId }
+            if (idx >= 0 && idx + 1 < sorted.size) sorted[idx + 1] else null
+        }
+    }
+    var nextEpisodeDismissedFor by remember { mutableStateOf<String?>(null) }
+    var nextEpisodeCountdown by remember { mutableIntStateOf(0) }
+    val showNextEpisodeOverlay = remember(
+        currentRequest.isLive,
+        currentRequest.itemKey,
+        nextEpisode,
+        nextEpisodeDismissedFor,
+        snapshot.positionMs,
+        snapshot.durationMs,
+        snapshot.isEnded,
+    ) {
+        !currentRequest.isLive &&
+            nextEpisode != null &&
+            nextEpisodeDismissedFor != currentRequest.itemKey &&
+            (
+                snapshot.isEnded ||
+                    (snapshot.durationMs > 30_000L && snapshot.durationMs - snapshot.positionMs in 1L..25_000L)
+                )
+    }
 
     // Touch gesture feedback
     var gestureHudLabel by remember { mutableStateOf<String?>(null) }
@@ -162,14 +248,28 @@ fun PlayerScreen(
     var lastSavedPos by remember { mutableLongStateOf(0L) }
     val rootFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
+    val guideCloseFocusRequester = remember { FocusRequester() }
+    val nextPlayFocusRequester = remember { FocusRequester() }
 
-    val externalMissingMsg = stringResource(DsR.string.player_external_missing)
     val brightnessLabel = stringResource(DsR.string.player_brightness)
     val volumeLabel = stringResource(DsR.string.player_volume)
+    val externalMissingMsg = stringResource(DsR.string.player_external_missing)
+    val seekDirectionSign = if (layoutDirection == LayoutDirection.Rtl) -1L else 1L
+
+    // External subtitle file picker (SRT / ASS / VTT)
+    val subtitleFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            primaryEngine.setExternalSubtitle(uri.toString(), null)
+            primaryEngine.setSubtitlesEnabled(true)
+            osdInteractionTick++
+        }
+    }
 
     fun saveWatchProgress(positionMs: Long, durationMs: Long) {
-        if (currentRequest.isLive || currentRequest.url.isBlank()) return
-        val completed = durationMs > 0L && positionMs >= (durationMs * 0.92f).toLong()
+        if (currentRequest.isLive || durationMs <= 0L) return
+        val completed = (positionMs.toFloat() / durationMs.toFloat()) >= 0.92f
         scope.launch {
             profileRepository.saveWatchState(
                 WatchState(
@@ -188,6 +288,28 @@ fun PlayerScreen(
         }
     }
 
+    fun playNextEpisode() {
+        val next = nextEpisode ?: return
+        saveWatchProgress(snapshot.durationMs, snapshot.durationMs)
+        nextEpisodeDismissedFor = null
+        currentRequest = PlaybackRequest(
+            itemKey = "ep_${next.serverId}_${next.seriesId}_${next.id}",
+            itemType = MediaItemType.EPISODE,
+            title = "S${next.seasonNumber}E${next.episodeNumber} · ${next.title}",
+            subtitle = currentRequest.subtitle,
+            url = next.playbackUrl,
+            posterUrl = next.stillUrl ?: currentRequest.posterUrl,
+            startPositionMs = 0L,
+            isLive = false,
+            userAgent = currentRequest.userAgent,
+            serverId = next.serverId,
+            seriesId = next.seriesId,
+            currentEpisodeId = next.id,
+        )
+        showOsd = true
+        osdInteractionTick++
+    }
+
     fun zapChannel(offset: Int) {
         if (liveChannels.isEmpty()) return
         val currentIdx = liveChannels.indexOfFirst { it.playbackUrl == currentRequest.url }
@@ -200,6 +322,7 @@ fun PlayerScreen(
             url = target.playbackUrl,
             posterUrl = target.logoUrl,
             isLive = true,
+            serverId = target.serverId,
         )
         showOsd = true
         osdInteractionTick++
@@ -213,6 +336,7 @@ fun PlayerScreen(
             url = ch.playbackUrl,
             posterUrl = ch.logoUrl,
             isLive = true,
+            serverId = ch.serverId,
         )
         showGuideDrawer = false
         showOsd = true
@@ -227,57 +351,148 @@ fun PlayerScreen(
             maxReconnectAttempts = 2,
             hardwareDecoding = prefs.player.hardwareDecoding,
         )
-        eng.prepare(
-            PlaybackRequest(
-                itemKey = "live_${ch.serverId}_${ch.id}",
-                itemType = MediaItemType.LIVE,
-                title = ch.name,
-                url = ch.playbackUrl,
-                posterUrl = ch.logoUrl,
-                isLive = true,
-            ),
-        )
-        eng.exoPlayer.volume = 0f
         secondaryEngine = eng
-        secondaryTitle = ch.name
-        activeDialog = PlayerDialog.NONE
+        secondaryChannel = ch
+        if (multiViewQueue.none { it.serverId == ch.serverId && it.id == ch.id }) {
+            multiViewQueue = multiViewQueue + ch
+        }
+        scope.launch {
+            val auth = accountRepository.buildPlaybackAuth(ch.serverId)
+            eng.setFtpCredentials(auth.ftpUsername, auth.ftpPassword)
+            eng.prepare(
+                PlaybackRequest(
+                    itemKey = "live_${ch.serverId}_${ch.id}",
+                    itemType = MediaItemType.LIVE,
+                    title = ch.name,
+                    url = ch.playbackUrl,
+                    posterUrl = ch.logoUrl,
+                    isLive = true,
+                    serverId = ch.serverId,
+                    headers = auth.headers,
+                    userAgent = auth.userAgent,
+                ),
+                auth.userAgent,
+            )
+            eng.exoPlayer.volume = 0f
+        }
     }
 
     fun closeSecondaryStream() {
         secondaryEngine?.release()
         secondaryEngine = null
-        secondaryTitle = null
+        secondaryChannel = null
     }
 
+    fun swapPrimaryAndSecondary() {
+        val secCh = secondaryChannel ?: return
+        val oldPrimaryCh = liveChannels.firstOrNull { it.playbackUrl == currentRequest.url }
+        currentRequest = PlaybackRequest(
+            itemKey = "live_${secCh.serverId}_${secCh.id}",
+            itemType = MediaItemType.LIVE,
+            title = secCh.name,
+            url = secCh.playbackUrl,
+            posterUrl = secCh.logoUrl,
+            isLive = true,
+            serverId = secCh.serverId,
+        )
+        if (oldPrimaryCh != null) {
+            openSecondaryStream(oldPrimaryCh)
+        } else {
+            closeSecondaryStream()
+        }
+    }
+
+    // Prepare primary stream with real WebDAV / FTP auth from EncryptedCredentialStore
     LaunchedEffect(currentRequest.url, currentRequest.itemKey) {
         val effectiveStart = if (prefs.player.resumeLastPosition && !currentRequest.isLive) currentRequest.startPositionMs else 0L
-        primaryEngine.prepare(currentRequest.copy(startPositionMs = effectiveStart), currentRequest.userAgent)
+        val auth = currentRequest.serverId?.let { accountRepository.buildPlaybackAuth(it) }
+        val mergedHeaders = buildMap {
+            putAll(auth?.headers.orEmpty())
+            putAll(currentRequest.headers)
+        }
+        val effectiveUa = currentRequest.userAgent?.takeIf { it.isNotBlank() } ?: auth?.userAgent
+        primaryEngine.setFtpCredentials(auth?.ftpUsername.orEmpty(), auth?.ftpPassword.orEmpty())
+        primaryEngine.setAutoFrameRateEnabled(prefs.player.autoFrameRateOnTv)
+        primaryEngine.prepare(
+            currentRequest.copy(
+                startPositionMs = effectiveStart,
+                headers = mergedHeaders,
+                userAgent = effectiveUa,
+            ),
+            effectiveUa,
+        )
         primaryEngine.setAspectRatio(prefs.player.aspectRatioMode)
         primaryEngine.setSubtitlesEnabled(prefs.player.subtitlesEnabled)
+        primaryEngine.applySubtitleStyle(prefs.player.subtitleStyle)
     }
 
+    // Keep subtitle style & AFR synced with preferences
+    LaunchedEffect(prefs.player.subtitleStyle) {
+        primaryEngine.applySubtitleStyle(prefs.player.subtitleStyle)
+    }
+    LaunchedEffect(prefs.player.autoFrameRateOnTv) {
+        primaryEngine.setAutoFrameRateEnabled(prefs.player.autoFrameRateOnTv)
+    }
+
+    // Load EPG now/next whenever Live Guide drawer opens
+    LaunchedEffect(showGuideDrawer) {
+        if (showGuideDrawer) {
+            nowNextMap = runCatching { epgRepository.getNowAndNextMap() }.getOrDefault(emptyMap())
+            runCatching { guideCloseFocusRequester.requestFocus() }
+        }
+    }
+
+    // Focus management for OSD reveal and Next Episode overlay
     LaunchedEffect(Unit) {
         runCatching { rootFocusRequester.requestFocus() }
     }
+    LaunchedEffect(showOsd, activeDialog, showGuideDrawer) {
+        if (showOsd && activeDialog == PlayerDialog.NONE && !showGuideDrawer) {
+            delay(60L)
+            runCatching { playPauseFocusRequester.requestFocus() }
+        }
+    }
+    LaunchedEffect(showNextEpisodeOverlay, nextEpisode?.id, prefs.player.autoPlayNextEpisode) {
+        if (showNextEpisodeOverlay) {
+            runCatching { nextPlayFocusRequester.requestFocus() }
+            if (prefs.player.autoPlayNextEpisode) {
+                nextEpisodeCountdown = prefs.player.autoPlayCountdownSeconds.coerceIn(3, 30)
+                while (nextEpisodeCountdown > 0 && showNextEpisodeOverlay) {
+                    delay(1_000L)
+                    nextEpisodeCountdown--
+                }
+                if (nextEpisodeCountdown == 0 && showNextEpisodeOverlay) {
+                    playNextEpisode()
+                }
+            } else {
+                nextEpisodeCountdown = 0
+            }
+        }
+    }
 
-    LaunchedEffect(showOsd, osdInteractionTick, snapshot.isPlaying, showGuideDrawer, activeDialog) {
-        if (showOsd && snapshot.isPlaying && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
+    // Auto-hide OSD
+    LaunchedEffect(showOsd, osdInteractionTick, snapshot.isPlaying, showGuideDrawer, activeDialog, showNextEpisodeOverlay) {
+        if (showOsd && snapshot.isPlaying && !showGuideDrawer && activeDialog == PlayerDialog.NONE && !showNextEpisodeOverlay) {
             delay(5_000L)
             showOsd = false
         }
     }
-
     LaunchedEffect(snapshot.positionMs, snapshot.durationMs) {
         if (!currentRequest.isLive && abs(snapshot.positionMs - lastSavedPos) >= 10_000L) {
             lastSavedPos = snapshot.positionMs
             saveWatchProgress(snapshot.positionMs, snapshot.durationMs)
         }
     }
-
     LaunchedEffect(gestureHudLabel) {
         if (gestureHudLabel != null) {
             delay(1_100L)
             gestureHudLabel = null
+        }
+    }
+    LaunchedEffect(statusBanner) {
+        if (statusBanner != null) {
+            delay(3_000L)
+            statusBanner = null
         }
     }
 
@@ -297,6 +512,7 @@ fun PlayerScreen(
         when {
             activeDialog != PlayerDialog.NONE -> activeDialog = PlayerDialog.NONE
             showGuideDrawer -> showGuideDrawer = false
+            showNextEpisodeOverlay -> nextEpisodeDismissedFor = currentRequest.itemKey
             showOsd -> showOsd = false
             else -> onBack()
         }
@@ -309,53 +525,70 @@ fun PlayerScreen(
         AspectRatioMode.RATIO_16_9, AspectRatioMode.RATIO_4_3 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
     val videoAspectModifier = when (snapshot.aspectRatioMode) {
-        AspectRatioMode.RATIO_16_9 -> Modifier.aspectRatio(16f / 9f)
-        AspectRatioMode.RATIO_4_3 -> Modifier.aspectRatio(4f / 3f)
+        AspectRatioMode.RATIO_16_9 -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+        AspectRatioMode.RATIO_4_3 -> Modifier.fillMaxHeight().aspectRatio(4f / 3f)
         else -> Modifier.fillMaxSize()
     }
-    val seekDirectionSign = if (layoutDirection == LayoutDirection.Rtl) -1L else 1L
+
+    val filteredGuideChannels = remember(liveChannels, guideCategoryFilter, favoriteKeys) {
+        when (guideCategoryFilter) {
+            "ALL" -> liveChannels
+            "4K" -> liveChannels.filter { it.is4k }
+            "FAV" -> liveChannels.filter { "live_${it.serverId}_${it.id}" in favoriteKeys }
+            else -> liveChannels.filter { "${it.serverId}_${it.categoryId}" == guideCategoryFilter }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .onSizeChanged { containerSize = it }
             .focusRequester(rootFocusRequester)
             .focusable()
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.MediaPlayPause -> {
-                        primaryEngine.togglePlayPause(); showOsd = true; osdInteractionTick++; true
+            .onSizeChanged { containerSize = it }
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.MediaPlayPause, Key.Spacebar -> {
+                        primaryEngine.togglePlayPause()
+                        showOsd = true
+                        osdInteractionTick++
+                        true
                     }
-                    Key.MediaFastForward -> {
-                        primaryEngine.seekBy(10_000L); showOsd = true; osdInteractionTick++; true
+                    Key.MediaPlay -> {
+                        primaryEngine.play(); showOsd = true; osdInteractionTick++; true
                     }
-                    Key.MediaRewind -> {
-                        primaryEngine.seekBy(-10_000L); showOsd = true; osdInteractionTick++; true
+                    Key.MediaPause -> {
+                        primaryEngine.pause(); showOsd = true; osdInteractionTick++; true
                     }
-                    Key.ChannelUp -> {
-                        if (currentRequest.isLive) { zapChannel(1); true } else false
-                    }
-                    Key.ChannelDown -> {
-                        if (currentRequest.isLive) { zapChannel(-1); true } else false
-                    }
-                    Key.DirectionLeft -> if (!showOsd && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
-                        if (!currentRequest.isLive) primaryEngine.seekBy(-10_000L * seekDirectionSign)
-                        showOsd = true; osdInteractionTick++; true
-                    } else false
+                    Key.ChannelUp -> if (currentRequest.isLive) { zapChannel(1); true } else false
+                    Key.ChannelDown -> if (currentRequest.isLive) { zapChannel(-1); true } else false
                     Key.DirectionRight -> if (!showOsd && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
-                        if (!currentRequest.isLive) primaryEngine.seekBy(10_000L * seekDirectionSign)
-                        showOsd = true; osdInteractionTick++; true
-                    } else false
-                    Key.DirectionUp, Key.DirectionDown -> if (!showOsd && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
+                        if (!currentRequest.isLive) {
+                            val delta = 10_000L * seekDirectionSign
+                            primaryEngine.seekBy(delta)
+                            gestureHudLabel = if (delta > 0) "+10s" else "-10s"
+                            gestureHudValue = 1f
+                        }
                         showOsd = true; osdInteractionTick++
-                        runCatching { playPauseFocusRequester.requestFocus() }
                         true
                     } else false
-                    Key.DirectionCenter, Key.Enter -> if (!showOsd && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
-                        showOsd = true; osdInteractionTick++; true
+                    Key.DirectionLeft -> if (!showOsd && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
+                        if (!currentRequest.isLive) {
+                            val delta = -10_000L * seekDirectionSign
+                            primaryEngine.seekBy(delta)
+                            gestureHudLabel = if (delta > 0) "+10s" else "-10s"
+                            gestureHudValue = 1f
+                        }
+                        showOsd = true; osdInteractionTick++
+                        true
                     } else false
+                    Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter -> {
+                        if (!showOsd && !showGuideDrawer && activeDialog == PlayerDialog.NONE) {
+                            showOsd = true; osdInteractionTick++
+                            true
+                        } else false
+                    }
                     else -> false
                 }
             }
@@ -442,13 +675,18 @@ fun PlayerScreen(
                     update = { view ->
                         view.player = primaryEngine.exoPlayer
                         view.resizeMode = resizeMode
+                        applySubtitleStyleToView(view.subtitleView, snapshot.subtitleStyle)
                     },
                     modifier = videoAspectModifier,
                 )
             }
             val sec = secondaryEngine
-            if (sec != null) {
-                Box(modifier = Modifier.weight(1f).fillMaxHeight().background(Color.Black), contentAlignment = Alignment.Center) {
+            val secCh = secondaryChannel
+            if (sec != null && secCh != null) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight().background(Color.Black),
+                    contentAlignment = Alignment.Center,
+                ) {
                     AndroidView(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
@@ -460,15 +698,36 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     Surface(
-                        color = Color.Black.copy(alpha = 0.68f),
+                        color = Color.Black.copy(alpha = 0.72f),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                            Text(secondaryTitle.orEmpty(), color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { closeSecondaryStream() }, modifier = Modifier.size(28.dp)) {
-                                Icon(painterResource(DsR.drawable.ic_x_bold), contentDescription = stringResource(DsR.string.action_close), tint = Color.White, modifier = Modifier.size(16.dp))
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                secCh.name,
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            OsdIconButton(
+                                iconRes = DsR.drawable.ic_arrows_left_right_bold,
+                                contentDescription = stringResource(DsR.string.player_multiview_swap),
+                                onClick = { swapPrimaryAndSecondary() },
+                                minSizeDp = 32,
+                                iconSizeDp = 16,
+                            )
+                            OsdIconButton(
+                                iconRes = DsR.drawable.ic_x_bold,
+                                contentDescription = stringResource(DsR.string.action_close),
+                                onClick = { closeSecondaryStream() },
+                                minSizeDp = 32,
+                                iconSizeDp = 16,
+                            )
                         }
                     }
                 }
@@ -486,36 +745,116 @@ fun PlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            Surface(color = Color.Black.copy(alpha = 0.72f), shape = RoundedCornerShape(14.dp)) {
+            Surface(color = Color.Black.copy(alpha = 0.80f), shape = RoundedCornerShape(14.dp)) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp).width(170.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val label = gestureHudLabel.orEmpty()
-                    Icon(
-                        painter = painterResource(if (label.startsWith(brightnessLabel)) DsR.drawable.ic_circle_half_bold else DsR.drawable.ic_waveform_bold),
-                        contentDescription = null,
-                        tint = Color.White,
-                    )
-                    Text(label, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    LinearProgressIndicator(progress = { gestureHudValue.coerceIn(0f, 1f) }, modifier = Modifier.width(120.dp))
+                    Text(gestureHudLabel.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    LinearProgressIndicator(progress = { gestureHudValue }, modifier = Modifier.fillMaxWidth())
                 }
             }
         }
 
-        // Playback Stats Overlay
+        // Stats Overlay (real resolution, bitrate, video/audio codecs, FPS, dropped frames, buffer)
         if (showStats) {
             Surface(
-                color = Color.Black.copy(alpha = 0.72f),
+                color = Color.Black.copy(alpha = 0.78f),
                 shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, LocalChillioExtendedColors.current.glassBorder),
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 74.dp, end = 20.dp),
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val st = snapshot.stats
-                    Text("${st.videoWidth}x${st.videoHeight} · ${st.videoBitrateKbps} kbps", color = Color.White, style = MaterialTheme.typography.labelMedium)
-                    if (st.codecName.isNotBlank()) Text("Codec: ${st.codecName}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
-                    Text("Buffer: ${st.bufferHealthMs / 1000L}s · ${snapshot.engineType.name}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "${st.videoWidth}x${st.videoHeight} · ${st.videoBitrateKbps} kbps",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (st.codecName.isNotBlank()) {
+                        Text("Video: ${st.codecName}", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (st.audioCodecName.isNotBlank()) {
+                        Text(
+                            "${stringResource(DsR.string.player_audio_codec)}: ${st.audioCodecName}",
+                            color = Color.White.copy(alpha = 0.82f),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    if (st.videoFps > 0f) {
+                        val fpsText = String.format(Locale.US, "%.2f", st.videoFps)
+                        Text(
+                            "${stringResource(DsR.string.player_video_fps)}: $fpsText",
+                            color = Color.White.copy(alpha = 0.82f),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    Text(
+                        "${stringResource(DsR.string.player_dropped_frames)}: ${st.droppedFrames}",
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        "Buffer: ${st.bufferHealthMs / 1000L}s · ${snapshot.engineType.name}",
+                        color = Color.White.copy(alpha = 0.82f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+        }
+
+        // Next Episode Overlay + Auto-play Countdown
+        AnimatedVisibility(
+            visible = showNextEpisodeOverlay && nextEpisode != null && snapshot.errorMessage == null,
+            enter = fadeIn() + slideInHorizontally { it / 2 },
+            exit = fadeOut() + slideOutHorizontally { it / 2 },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 96.dp),
+        ) {
+            val ep = nextEpisode
+            if (ep != null) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, LocalChillioExtendedColors.current.glassBorder),
+                    modifier = Modifier.width(310.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val headerText = if (prefs.player.autoPlayNextEpisode && nextEpisodeCountdown > 0) {
+                            "${stringResource(DsR.string.player_next_episode)} · ${stringResource(DsR.string.player_next_in, nextEpisodeCountdown)}"
+                        } else {
+                            stringResource(DsR.string.player_next_episode)
+                        }
+                        Text(
+                            text = headerText,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "S${ep.seasonNumber}E${ep.episodeNumber} · ${ep.title}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChillioPrimaryButton(
+                                text = stringResource(DsR.string.action_play),
+                                onClick = { playNextEpisode() },
+                                iconRes = DsR.drawable.ic_play_fill,
+                                modifier = Modifier.weight(1f).focusRequester(nextPlayFocusRequester),
+                            )
+                            ChillioOutlinedButton(
+                                text = stringResource(DsR.string.action_cancel),
+                                onClick = { nextEpisodeDismissedFor = currentRequest.itemKey },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -535,19 +874,18 @@ fun PlayerScreen(
                     Text(stringResource(DsR.string.player_error_fallback), style = MaterialTheme.typography.titleMedium)
                     Text(snapshot.errorMessage.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { primaryEngine.retry() }, modifier = Modifier.sizeIn(minHeight = 48.dp)) {
-                            Text(stringResource(DsR.string.action_retry))
-                        }
-                        OutlinedButton(
+                        ChillioPrimaryButton(
+                            text = stringResource(DsR.string.action_retry),
+                            onClick = { primaryEngine.retry() },
+                        )
+                        ChillioOutlinedButton(
+                            text = stringResource(DsR.string.action_play_external),
                             onClick = {
                                 if (!ExternalPlayerLauncher.launch(context, currentRequest.url, currentRequest.title, prefs.player.externalPlayerPackage)) {
                                     statusBanner = externalMissingMsg
                                 }
                             },
-                            modifier = Modifier.sizeIn(minHeight = 48.dp),
-                        ) {
-                            Text(stringResource(DsR.string.action_play_external))
-                        }
+                        )
                     }
                 }
             }
@@ -559,7 +897,11 @@ fun PlayerScreen(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
             ) {
-                Text(statusBanner.orEmpty(), color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                Text(
+                    statusBanner.orEmpty(),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
         }
 
@@ -576,45 +918,75 @@ fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconButton(onClick = onBack, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(painterResource(DsR.drawable.ic_arrow_left_bold), contentDescription = stringResource(DsR.string.action_back), tint = Color.White)
-                    }
+                    OsdIconButton(
+                        iconRes = DsR.drawable.ic_arrow_left_bold,
+                        contentDescription = stringResource(DsR.string.action_back),
+                        onClick = onBack,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(currentRequest.title, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                currentRequest.title,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             if (currentRequest.isLive) {
                                 Surface(color = LocalChillioExtendedColors.current.liveRed, shape = RoundedCornerShape(4.dp)) {
-                                    Text("LIVE", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Text(
+                                        stringResource(DsR.string.player_live_badge),
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
                                 }
                             }
                         }
                         if (!currentRequest.subtitle.isNullOrBlank()) {
-                            Text(currentRequest.subtitle.orEmpty(), color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                currentRequest.subtitle.orEmpty(),
+                                color = Color.White.copy(alpha = 0.78f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     if (currentRequest.isLive && liveChannels.isNotEmpty()) {
-                        OutlinedButton(onClick = { showGuideDrawer = !showGuideDrawer; osdInteractionTick++ }, modifier = Modifier.sizeIn(minHeight = 44.dp)) {
-                            Icon(painterResource(DsR.drawable.ic_layout_bold), contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(DsR.string.player_guide_drawer))
+                        PlayerChipAction(
+                            iconRes = DsR.drawable.ic_layout_bold,
+                            label = stringResource(DsR.string.player_guide_drawer),
+                        ) {
+                            showGuideDrawer = !showGuideDrawer
+                            osdInteractionTick++
                         }
                     }
-                    IconButton(onClick = { showStats = !showStats; osdInteractionTick++ }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                        Icon(painterResource(DsR.drawable.ic_info_bold), contentDescription = stringResource(DsR.string.player_stats), tint = if (showStats) MaterialTheme.colorScheme.primary else Color.White)
-                    }
+                    OsdIconButton(
+                        iconRes = DsR.drawable.ic_info_bold,
+                        contentDescription = stringResource(DsR.string.player_stats),
+                        tint = if (showStats) MaterialTheme.colorScheme.primary else Color.White,
+                        onClick = { showStats = !showStats; osdInteractionTick++ },
+                    )
                 }
 
-                // Bottom Bar
+                // Bottom Bar (horizontally scrollable chips so 20:9 / 21:9 & Arabic RTL never clip)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (!currentRequest.isLive && snapshot.durationMs > 0L) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        var seekbarFocused by remember { mutableStateOf(false) }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(Formatters.formatDurationMs(snapshot.positionMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
                             Slider(
                                 value = (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f),
@@ -622,7 +994,32 @@ fun PlayerScreen(
                                     primaryEngine.seekTo((frac * snapshot.durationMs).toLong())
                                     osdInteractionTick++
                                 },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onFocusChanged { seekbarFocused = it.isFocused }
+                                    .then(
+                                        if (seekbarFocused) {
+                                            Modifier.border(1.dp, LocalChillioExtendedColors.current.focusRing, RoundedCornerShape(8.dp))
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                        when (ev.key) {
+                                            Key.DirectionRight -> {
+                                                primaryEngine.seekBy(10_000L * seekDirectionSign)
+                                                osdInteractionTick++
+                                                true
+                                            }
+                                            Key.DirectionLeft -> {
+                                                primaryEngine.seekBy(-10_000L * seekDirectionSign)
+                                                osdInteractionTick++
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    },
                             )
                             Text(Formatters.formatDurationMs(snapshot.durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
                         }
@@ -630,48 +1027,68 @@ fun PlayerScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             if (!currentRequest.isLive) {
-                                IconButton(onClick = { primaryEngine.seekBy(-10_000L); osdInteractionTick++ }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                                    Icon(painterResource(DsR.drawable.ic_arrow_counter_clockwise_bold), contentDescription = "-10s", tint = Color.White)
-                                }
-                            }
-                            IconButton(
-                                onClick = { primaryEngine.togglePlayPause(); osdInteractionTick++ },
-                                modifier = Modifier.focusRequester(playPauseFocusRequester).sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                            ) {
-                                Icon(
-                                    painterResource(if (snapshot.isPlaying) DsR.drawable.ic_pause_fill else DsR.drawable.ic_play_fill),
-                                    contentDescription = stringResource(DsR.string.action_play),
-                                    tint = Color.White,
-                                    modifier = Modifier.size(30.dp),
+                                OsdIconButton(
+                                    iconRes = DsR.drawable.ic_arrow_counter_clockwise_bold,
+                                    contentDescription = "-10s",
+                                    onClick = { primaryEngine.seekBy(-10_000L); osdInteractionTick++ },
                                 )
                             }
+                            OsdIconButton(
+                                iconRes = if (snapshot.isPlaying) DsR.drawable.ic_pause_fill else DsR.drawable.ic_play_fill,
+                                contentDescription = stringResource(DsR.string.action_play),
+                                onClick = { primaryEngine.togglePlayPause(); osdInteractionTick++ },
+                                iconSizeDp = 30,
+                                modifier = Modifier.focusRequester(playPauseFocusRequester),
+                            )
                             if (!currentRequest.isLive) {
-                                IconButton(onClick = { primaryEngine.seekBy(10_000L); osdInteractionTick++ }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-                                    Icon(painterResource(DsR.drawable.ic_fast_forward_circle_bold), contentDescription = "+10s", tint = Color.White)
-                                }
+                                OsdIconButton(
+                                    iconRes = DsR.drawable.ic_fast_forward_circle_bold,
+                                    contentDescription = "+10s",
+                                    onClick = { primaryEngine.seekBy(10_000L); osdInteractionTick++ },
+                                )
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PlayerChipAction(DsR.drawable.ic_waveform_bold, stringResource(DsR.string.player_audio_tracks)) { activeDialog = PlayerDialog.AUDIO }
-                            PlayerChipAction(DsR.drawable.ic_closed_captioning_bold, stringResource(DsR.string.player_subtitles)) { activeDialog = PlayerDialog.SUBTITLES }
-                            PlayerChipAction(DsR.drawable.ic_frame_corners_bold, stringResource(DsR.string.player_aspect_ratio)) { activeDialog = PlayerDialog.ASPECT }
-                            if (!currentRequest.isLive) {
-                                PlayerChipAction(DsR.drawable.ic_clock_bold, "${snapshot.playbackSpeed}x") { activeDialog = PlayerDialog.SPEED }
-                            } else {
-                                PlayerChipAction(DsR.drawable.ic_grid_four_bold, stringResource(DsR.string.player_multiview)) { activeDialog = PlayerDialog.MULTIVIEW }
+                        Spacer(Modifier.weight(1f))
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PlayerChipAction(DsR.drawable.ic_waveform_bold, stringResource(DsR.string.player_audio_tracks)) {
+                                activeDialog = PlayerDialog.AUDIO
                             }
-                            PlayerChipAction(DsR.drawable.ic_arrow_line_right_bold, stringResource(DsR.string.action_play_external)) { activeDialog = PlayerDialog.EXTERNAL }
+                            PlayerChipAction(DsR.drawable.ic_closed_captioning_bold, stringResource(DsR.string.player_subtitles)) {
+                                activeDialog = PlayerDialog.SUBTITLES
+                            }
+                            PlayerChipAction(DsR.drawable.ic_frame_corners_bold, stringResource(DsR.string.player_aspect_ratio)) {
+                                activeDialog = PlayerDialog.ASPECT
+                            }
+                            if (!currentRequest.isLive) {
+                                PlayerChipAction(DsR.drawable.ic_clock_bold, "${snapshot.playbackSpeed}x") {
+                                    activeDialog = PlayerDialog.SPEED
+                                }
+                            } else {
+                                PlayerChipAction(DsR.drawable.ic_grid_four_bold, stringResource(DsR.string.player_multiview)) {
+                                    activeDialog = PlayerDialog.MULTIVIEW
+                                }
+                            }
+                            PlayerChipAction(DsR.drawable.ic_arrow_line_right_bold, stringResource(DsR.string.action_play_external)) {
+                                activeDialog = PlayerDialog.EXTERNAL
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Live Quick Guide Drawer
+        // Live Quick Guide Drawer with EPG Now/Next, Category Chips & Channel Logos
         AnimatedVisibility(
             visible = showGuideDrawer,
             enter = slideInHorizontally { it },
@@ -680,24 +1097,129 @@ fun PlayerScreen(
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                modifier = Modifier.width(320.dp).fillMaxHeight(),
+                modifier = Modifier.width(360.dp).fillMaxHeight(),
             ) {
-                Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(stringResource(DsR.string.player_guide_drawer), style = MaterialTheme.typography.headlineSmall)
-                        IconButton(onClick = { showGuideDrawer = false }) {
-                            Icon(painterResource(DsR.drawable.ic_x_bold), contentDescription = stringResource(DsR.string.action_close))
+                        OsdIconButton(
+                            iconRes = DsR.drawable.ic_x_bold,
+                            contentDescription = stringResource(DsR.string.action_close),
+                            onClick = { showGuideDrawer = false },
+                            minSizeDp = 40,
+                            modifier = Modifier.focusRequester(guideCloseFocusRequester),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.player_guide_all),
+                            selected = guideCategoryFilter == "ALL",
+                            onClick = { guideCategoryFilter = "ALL" },
+                        )
+                        ChillioGlassPill(
+                            label = "4K",
+                            selected = guideCategoryFilter == "4K",
+                            onClick = { guideCategoryFilter = "4K" },
+                        )
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.action_favorite),
+                            selected = guideCategoryFilter == "FAV",
+                            onClick = { guideCategoryFilter = "FAV" },
+                        )
+                        liveCategories.forEach { cat ->
+                            val key = "${cat.serverId}_${cat.id}"
+                            if ("live_${cat.serverId}_${cat.id}" !in prefs.hiddenCategoryIds) {
+                                ChillioGlassPill(
+                                    label = cat.name,
+                                    selected = guideCategoryFilter == key,
+                                    onClick = { guideCategoryFilter = key },
+                                )
+                            }
                         }
                     }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(liveChannels, key = { "${it.serverId}_${it.id}" }) { ch ->
+                        items(filteredGuideChannels, key = { "${it.serverId}_${it.id}" }) { ch ->
                             val isCurrent = ch.playbackUrl == currentRequest.url
+                            val epgPair = ch.epgChannelId?.let { nowNextMap[it] } ?: nowNextMap[ch.id]
                             FocusableCard(
                                 onClick = { playChannelInPrimary(ch) },
-                                containerColor = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else LocalChillioExtendedColors.current.cardElevated,
+                                containerColor = if (isCurrent) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    LocalChillioExtendedColors.current.cardElevated
+                                },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(ch.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    AsyncImage(
+                                        model = ch.logoUrl,
+                                        placeholder = painterResource(DsR.drawable.ic_channel_placeholder),
+                                        error = painterResource(DsR.drawable.ic_channel_placeholder),
+                                        contentDescription = ch.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black.copy(alpha = 0.25f)),
+                                    )
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                ch.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (isCurrent) {
+                                                Surface(
+                                                    color = LocalChillioExtendedColors.current.liveRed,
+                                                    shape = RoundedCornerShape(4.dp),
+                                                ) {
+                                                    Text(
+                                                        stringResource(DsR.string.player_live_badge),
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        epgPair?.first?.let { nowProg ->
+                                            Text(
+                                                "${stringResource(DsR.string.player_guide_now)}: ${nowProg.title}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        epgPair?.second?.let { nextProg ->
+                                            Text(
+                                                "${stringResource(DsR.string.player_guide_next)}: ${nextProg.title}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LocalChillioExtendedColors.current.mutedText,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -713,35 +1235,91 @@ fun PlayerScreen(
             title = { Text(stringResource(DsR.string.player_audio_tracks)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (snapshot.audioTracks.isEmpty()) Text("Default", style = MaterialTheme.typography.bodyMedium)
+                    if (snapshot.audioTracks.isEmpty()) {
+                        Text(stringResource(DsR.string.player_no_audio_tracks), style = MaterialTheme.typography.bodyMedium)
+                    }
                     snapshot.audioTracks.forEach { track ->
                         TextButton(
                             onClick = { primaryEngine.selectAudioTrack(track); activeDialog = PlayerDialog.NONE },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text((if (track.isSelected) "• " else "") + track.label) }
+                        ) {
+                            Text((if (track.isSelected) "• " else "") + track.label)
+                        }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { activeDialog = PlayerDialog.NONE }) { Text(stringResource(DsR.string.action_close)) } },
+            confirmButton = {
+                TextButton(onClick = { activeDialog = PlayerDialog.NONE }) {
+                    Text(stringResource(DsR.string.action_close))
+                }
+            },
         )
         PlayerDialog.SUBTITLES -> AlertDialog(
             onDismissRequest = { activeDialog = PlayerDialog.NONE },
             title = { Text(stringResource(DsR.string.player_subtitles)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = { primaryEngine.setSubtitlesEnabled(false); activeDialog = PlayerDialog.NONE }, modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TextButton(
+                        onClick = { primaryEngine.setSubtitlesEnabled(false); activeDialog = PlayerDialog.NONE },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text((if (!snapshot.subtitlesEnabled) "• " else "") + stringResource(DsR.string.player_off))
+                    }
+                    if (snapshot.subtitleTracks.isEmpty()) {
+                        Text(
+                            stringResource(DsR.string.player_no_subtitle_tracks),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     snapshot.subtitleTracks.forEach { track ->
                         TextButton(
                             onClick = { primaryEngine.selectSubtitleTrack(track); activeDialog = PlayerDialog.NONE },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text((if (snapshot.subtitlesEnabled && track.isSelected) "• " else "") + track.label) }
+                        ) {
+                            Text((if (snapshot.subtitlesEnabled && track.isSelected) "• " else "") + track.label)
+                        }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    ChillioOutlinedButton(
+                        text = stringResource(DsR.string.player_subtitle_external),
+                        onClick = {
+                            subtitleFilePicker.launch(arrayOf("*/*"))
+                            activeDialog = PlayerDialog.NONE
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ChillioOutlinedButton(
+                        text = stringResource(DsR.string.player_subtitle_style),
+                        onClick = { activeDialog = PlayerDialog.SUBTITLE_STYLE },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             },
-            confirmButton = { TextButton(onClick = { activeDialog = PlayerDialog.NONE }) { Text(stringResource(DsR.string.action_close)) } },
+            confirmButton = {
+                TextButton(onClick = { activeDialog = PlayerDialog.NONE }) {
+                    Text(stringResource(DsR.string.action_close))
+                }
+            },
         )
+        PlayerDialog.SUBTITLE_STYLE -> {
+            SubtitleStyleDialog(
+                initialStyle = snapshot.subtitleStyle,
+                onSave = { updated ->
+                    primaryEngine.applySubtitleStyle(updated)
+                    scope.launch {
+                        profileRepository.updatePreferences { p ->
+                            p.copy(player = p.player.copy(subtitleStyle = updated))
+                        }
+                    }
+                    activeDialog = PlayerDialog.NONE
+                },
+                onDismiss = { activeDialog = PlayerDialog.NONE },
+            )
+        }
         PlayerDialog.ASPECT -> AlertDialog(
             onDismissRequest = { activeDialog = PlayerDialog.NONE },
             title = { Text(stringResource(DsR.string.player_aspect_ratio)) },
@@ -751,11 +1329,17 @@ fun PlayerScreen(
                         TextButton(
                             onClick = { primaryEngine.setAspectRatio(mode); activeDialog = PlayerDialog.NONE },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text((if (snapshot.aspectRatioMode == mode) "• " else "") + mode.name.replace("RATIO_", "").replace("_", ":")) }
+                        ) {
+                            Text((if (snapshot.aspectRatioMode == mode) "• " else "") + mode.name.replace("RATIO_", "").replace("_", ":"))
+                        }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { activeDialog = PlayerDialog.NONE }) { Text(stringResource(DsR.string.action_close)) } },
+            confirmButton = {
+                TextButton(onClick = { activeDialog = PlayerDialog.NONE }) {
+                    Text(stringResource(DsR.string.action_close))
+                }
+            },
         )
         PlayerDialog.SPEED -> AlertDialog(
             onDismissRequest = { activeDialog = PlayerDialog.NONE },
@@ -766,72 +1350,365 @@ fun PlayerScreen(
                         TextButton(
                             onClick = { primaryEngine.setSpeed(speed); activeDialog = PlayerDialog.NONE },
                             modifier = Modifier.fillMaxWidth(),
-                        ) { Text((if (snapshot.playbackSpeed == speed) "• " else "") + "${speed}x") }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { activeDialog = PlayerDialog.NONE }) { Text(stringResource(DsR.string.action_close)) } },
-        )
-        PlayerDialog.MULTIVIEW -> AlertDialog(
-            onDismissRequest = { activeDialog = PlayerDialog.NONE },
-            title = { Text(stringResource(DsR.string.player_multiview)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(DsR.string.player_multiview_limit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (secondaryEngine != null) {
-                        OutlinedButton(onClick = { closeSecondaryStream(); activeDialog = PlayerDialog.NONE }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(DsR.string.action_close) + " (${secondaryTitle.orEmpty()})")
-                        }
-                    }
-                    LazyColumn(modifier = Modifier.height(200.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(liveChannels.take(50), key = { "${it.serverId}_${it.id}" }) { ch ->
-                            TextButton(onClick = { openSecondaryStream(ch) }, modifier = Modifier.fillMaxWidth()) {
-                                Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                        ) {
+                            Text((if (snapshot.playbackSpeed == speed) "• " else "") + "${speed}x")
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { activeDialog = PlayerDialog.NONE }) { Text(stringResource(DsR.string.action_close)) } },
-        )
-        PlayerDialog.EXTERNAL -> AlertDialog(
-            onDismissRequest = { activeDialog = PlayerDialog.NONE },
-            title = { Text(stringResource(DsR.string.action_play_external)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ExternalPlayerLauncher.supportedTargets.forEach { target ->
-                        TextButton(
-                            onClick = {
-                                if (!ExternalPlayerLauncher.launch(context, currentRequest.url, currentRequest.title, target.packageName)) {
-                                    statusBanner = externalMissingMsg
-                                }
-                                activeDialog = PlayerDialog.NONE
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(target.displayName) }
-                    }
+            confirmButton = {
+                TextButton(onClick = { activeDialog = PlayerDialog.NONE }) {
+                    Text(stringResource(DsR.string.action_close))
                 }
             },
-            confirmButton = { TextButton(onClick = { activeDialog = PlayerDialog.NONE }) { Text(stringResource(DsR.string.action_close)) } },
+        )
+        PlayerDialog.MULTIVIEW -> MultiViewQueueDialog(
+            queue = multiViewQueue,
+            activeSecondary = secondaryChannel,
+            allChannels = liveChannels,
+            onOpenSecondary = { openSecondaryStream(it) },
+            onSwapWithPrimary = { swapPrimaryAndSecondary() },
+            onMoveItem = { from, to ->
+                if (from in multiViewQueue.indices && to in multiViewQueue.indices && from != to) {
+                    val mutable = multiViewQueue.toMutableList()
+                    val item = mutable.removeAt(from)
+                    mutable.add(to, item)
+                    multiViewQueue = mutable
+                }
+            },
+            onRemoveItem = { ch ->
+                multiViewQueue = multiViewQueue.filterNot { it.serverId == ch.serverId && it.id == ch.id }
+                if (secondaryChannel?.serverId == ch.serverId && secondaryChannel?.id == ch.id) {
+                    closeSecondaryStream()
+                }
+            },
+            onRemoveAll = {
+                multiViewQueue = emptyList()
+                closeSecondaryStream()
+            },
+            onCloseSecondary = {
+                closeSecondaryStream()
+                activeDialog = PlayerDialog.NONE
+            },
+            onDismiss = { activeDialog = PlayerDialog.NONE },
+        )
+        PlayerDialog.EXTERNAL -> ChillioExternalPlaybackDialog(
+            targets = ExternalPlayerLauncher.supportedTargets.map { it.packageName to it.displayName },
+            onSelectTarget = { pkg ->
+                if (!ExternalPlayerLauncher.launch(context, currentRequest.url, currentRequest.title, pkg)) {
+                    statusBanner = externalMissingMsg
+                }
+                activeDialog = PlayerDialog.NONE
+            },
+            onDismiss = { activeDialog = PlayerDialog.NONE },
         )
         PlayerDialog.NONE -> Unit
     }
 }
 
+@OptIn(UnstableApi::class)
+private fun applySubtitleStyleToView(subtitleView: SubtitleView?, style: SubtitleStyle) {
+    val view = subtitleView ?: return
+    val bgAlpha = (style.backgroundAlpha.coerceIn(0f, 1f) * 255).roundToInt()
+    val bgColor = AndroidColor.argb(bgAlpha, 0, 0, 0)
+    val fgColor = style.textColorArgb.toInt()
+    val typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    view.setStyle(
+        CaptionStyleCompat(
+            fgColor,
+            bgColor,
+            AndroidColor.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            AndroidColor.BLACK,
+            typeface,
+        ),
+    )
+    val sizeFraction = (SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * (style.fontSizeSp / 18f)).coerceIn(0.03f, 0.11f)
+    view.setFractionalTextSize(sizeFraction)
+    view.setBottomPaddingFraction(style.bottomPaddingFraction.coerceIn(0.02f, 0.30f))
+}
+
+@Composable
+private fun SubtitleStyleDialog(
+    initialStyle: SubtitleStyle,
+    onSave: (SubtitleStyle) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var fontSize by remember { mutableFloatStateOf(initialStyle.fontSizeSp) }
+    var textColor by remember { mutableStateOf(initialStyle.textColorArgb) }
+    var bgAlpha by remember { mutableFloatStateOf(initialStyle.backgroundAlpha) }
+    var bold by remember { mutableStateOf(initialStyle.bold) }
+    var bottomPad by remember { mutableFloatStateOf(initialStyle.bottomPaddingFraction) }
+
+    val colorPresets = listOf(
+        0xFFFFFFFFL to Color.White,
+        0xFFFFEB3BL to Color(0xFFFFEB3B),
+        0xFF00E5FFL to Color(0xFF00E5FF),
+        0xFF69F0AEL to Color(0xFF69F0AE),
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(DsR.string.player_subtitle_style)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("${stringResource(DsR.string.player_subtitle_size)}: ${fontSize.roundToInt()}sp")
+                Slider(value = fontSize, onValueChange = { fontSize = it }, valueRange = 12f..34f)
+
+                Text(stringResource(DsR.string.player_subtitle_color))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    colorPresets.forEach { (argb, composeColor) ->
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(composeColor)
+                                .border(
+                                    width = if (textColor == argb) 3.dp else 1.dp,
+                                    color = if (textColor == argb) MaterialTheme.colorScheme.primary else Color.Gray,
+                                    shape = CircleShape,
+                                )
+                                .clickable { textColor = argb },
+                        )
+                    }
+                }
+
+                Text("${stringResource(DsR.string.player_subtitle_bg)}: ${(bgAlpha * 100).roundToInt()}%")
+                Slider(value = bgAlpha, onValueChange = { bgAlpha = it }, valueRange = 0f..0.95f)
+
+                Text("${stringResource(DsR.string.player_subtitle_position)}: ${(bottomPad * 100).roundToInt()}%")
+                Slider(value = bottomPad, onValueChange = { bottomPad = it }, valueRange = 0.02f..0.28f)
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = bold, onCheckedChange = { bold = it })
+                    Text(stringResource(DsR.string.player_subtitle_bold))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSave(
+                        SubtitleStyle(
+                            fontSizeSp = fontSize,
+                            textColorArgb = textColor,
+                            backgroundAlpha = bgAlpha,
+                            bold = bold,
+                            bottomPaddingFraction = bottomPad,
+                        ),
+                    )
+                },
+            ) {
+                Text(stringResource(DsR.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(DsR.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun MultiViewQueueDialog(
+    queue: List<LiveChannel>,
+    activeSecondary: LiveChannel?,
+    allChannels: List<LiveChannel>,
+    onOpenSecondary: (LiveChannel) -> Unit,
+    onSwapWithPrimary: () -> Unit,
+    onMoveItem: (Int, Int) -> Unit,
+    onRemoveItem: (LiveChannel) -> Unit,
+    onRemoveAll: () -> Unit,
+    onCloseSecondary: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(DsR.string.player_multiview)) },
+        text = {
+            Column(
+                modifier = Modifier.height(340.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(DsR.string.player_multiview_limit),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (activeSecondary != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        ChillioOutlinedButton(
+                            text = stringResource(DsR.string.player_multiview_swap),
+                            onClick = onSwapWithPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ChillioOutlinedButton(
+                            text = stringResource(DsR.string.action_close),
+                            onClick = onCloseSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Text(
+                    stringResource(DsR.string.player_multiview_queue),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (queue.isEmpty()) {
+                    Text(
+                        stringResource(DsR.string.player_multiview_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    queue.forEachIndexed { idx, ch ->
+                        val isActive = activeSecondary?.serverId == ch.serverId && activeSecondary.id == ch.id
+                        Surface(
+                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    ch.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.clickable { onOpenSecondary(ch) },
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    TextButton(onClick = { onMoveItem(idx, 0) }, enabled = idx > 0) {
+                                        Text(stringResource(DsR.string.multiview_move_first), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    TextButton(onClick = { onMoveItem(idx, idx - 1) }, enabled = idx > 0) {
+                                        Text(stringResource(DsR.string.multiview_move_up), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    TextButton(onClick = { onMoveItem(idx, idx + 1) }, enabled = idx < queue.lastIndex) {
+                                        Text(stringResource(DsR.string.multiview_move_down), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    TextButton(onClick = { onMoveItem(idx, queue.lastIndex) }, enabled = idx < queue.lastIndex) {
+                                        Text(stringResource(DsR.string.multiview_move_last), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    TextButton(onClick = { onRemoveItem(ch) }) {
+                                        Text(stringResource(DsR.string.multiview_remove_channel), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TextButton(onClick = onRemoveAll) {
+                        Text(stringResource(DsR.string.multiview_remove_all))
+                    }
+                }
+                Text(
+                    stringResource(DsR.string.player_multiview_add),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                allChannels.take(40).forEach { ch ->
+                    TextButton(
+                        onClick = { onOpenSecondary(ch) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(DsR.string.action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun OsdIconButton(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.White,
+    minSizeDp: Int = 48,
+    iconSizeDp: Int = 22,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.1f else 1f,
+        animationSpec = tween(110),
+        label = "osd_icon_scale",
+    )
+    Surface(
+        shape = CircleShape,
+        color = if (focused) Color.White.copy(alpha = 0.24f) else Color.Transparent,
+        border = if (focused) BorderStroke(2.dp, LocalChillioExtendedColors.current.focusRing) else null,
+        modifier = modifier
+            .scale(scale)
+            .sizeIn(minWidth = minSizeDp.dp, minHeight = minSizeDp.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(8.dp)) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = Modifier.size(iconSizeDp.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun PlayerChipAction(iconRes: Int, label: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.07f else 1f,
+        animationSpec = tween(110),
+        label = "player_chip_scale",
+    )
     Surface(
-        color = LocalChillioExtendedColors.current.glassSurface,
-        shape = androidx.compose.foundation.shape.CircleShape,
-        modifier = Modifier.sizeIn(minHeight = 44.dp).clickable(onClick = onClick),
+        color = if (focused) Color.White else LocalChillioExtendedColors.current.glassSurface,
+        shape = CircleShape,
+        border = BorderStroke(
+            width = if (focused) 2.dp else 1.dp,
+            color = if (focused) LocalChillioExtendedColors.current.focusRing else LocalChillioExtendedColors.current.glassBorder,
+        ),
+        modifier = Modifier
+            .scale(scale)
+            .sizeIn(minHeight = 44.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(painter = painterResource(iconRes), contentDescription = label, tint = Color.White, modifier = Modifier.size(18.dp))
-            Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                tint = if (focused) Color.Black else Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                label,
+                color = if (focused) Color.Black else Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+            )
         }
     }
 }

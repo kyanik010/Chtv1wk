@@ -1,7 +1,10 @@
 package dev.novastream.feature.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,30 +43,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.novastream.core.common.AppResult
 import dev.novastream.core.common.InputModePreference
 import dev.novastream.core.designsystem.ChillioFocusCard
 import dev.novastream.core.designsystem.ChillioGlassPill
+import dev.novastream.core.designsystem.ChillioOutlinedButton
 import dev.novastream.core.designsystem.ChillioPremiumBadge
+import dev.novastream.core.designsystem.ChillioPrimaryButton
 import dev.novastream.core.designsystem.ChillioSectionHeader
 import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.designsystem.adaptiveLandscapePadding
+import dev.novastream.core.model.Account
 import dev.novastream.core.model.AppLanguage
 import dev.novastream.core.model.AppPreferences
 import dev.novastream.core.model.AppTheme
+import dev.novastream.core.model.CategoryMediaType
 import dev.novastream.core.model.HomeTabId
 import dev.novastream.core.model.MediaDetailsStylePreference
+import dev.novastream.core.player.api.ExternalPlayerLauncher
 import dev.novastream.data.accounts.AccountRepository
 import dev.novastream.data.epg.EpgRepository
 import dev.novastream.data.metadata.MetadataRepository
 import dev.novastream.data.profiles.ProfileRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.DateFormat
+import java.util.Date
+
+private const val CURRENT_VERSION_TAG = "1.4.0"
+private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/kyanik010/Chtv1wk/releases/latest"
 
 private val ThemeSwatches = mapOf(
     AppTheme.LUMINARA to Color(0xFFF3E8D7),
@@ -78,17 +99,6 @@ private val ThemeSwatches = mapOf(
     AppTheme.GOLDMEMBER to Color(0xFF918253),
 )
 
-/**
- * Restored Chillio Settings suite covering:
- * - All 11 bytecode-verified themes (Ljs;)
- * - Tab Layout editor (Live / Movies / Shows / TV Guide)
- * - Poster Layout & Details Style preferences
- * - Accounts & EPG Sources management
- * - Player Preferences
- * - OpenSubtitles / Trakt / Put.io auth dialogs (local-safe)
- * - Chillio Premium / Upsell info dialog (premium_badge.webp)
- * - Custom Folders, Language (EN/AR), Input Mode, Backup, Updates.
- */
 @Composable
 fun SettingsScreen(
     accountRepository: AccountRepository,
@@ -99,15 +109,20 @@ fun SettingsScreen(
     onApplyLanguage: (AppLanguage) -> Unit,
     onOpenProfiles: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
     val epgSources by epgRepository.sources.collectAsState(initial = emptyList())
     val folders by profileRepository.customFolders.collectAsState(initial = emptyList())
+    val liveCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
+    val movieCategories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
+    val seriesCategories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
 
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var newFolderName by remember { mutableStateOf("") }
+    var newEpgUrl by remember { mutableStateOf("") }
     var tmdbKey by remember { mutableStateOf("") }
     var traktKey by remember { mutableStateOf("") }
     var openSubsKey by remember { mutableStateOf("") }
@@ -115,13 +130,110 @@ fun SettingsScreen(
     var showUpsellDialog by remember { mutableStateOf(false) }
     var showAuthDialog by remember { mutableStateOf<String?>(null) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var checkingUpdates by remember { mutableStateOf(false) }
+    var editingAccount by remember { mutableStateOf<Account?>(null) }
+    var editNick by remember { mutableStateOf("") }
+    var editUrl by remember { mutableStateOf("") }
+    var editEpg by remember { mutableStateOf("") }
+    var editUa by remember { mutableStateOf("") }
+
+    val apiKeysSavedMsg = stringResource(DsR.string.settings_api_keys_saved)
+    val backupExportedMsg = stringResource(DsR.string.settings_backup_exported)
+    val backupImportedMsg = stringResource(DsR.string.settings_backup_imported)
+    val checkingUpdatesMsg = stringResource(DsR.string.settings_checking_updates)
+    val updateCheckFailedMsg = stringResource(DsR.string.settings_update_check_failed)
+    val upToDateMsg = stringResource(DsR.string.update_up_to_date)
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val json = metadataRepository.exportBackupJson()
+                backupJsonInput = json
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                    }
+                }.onSuccess { statusBanner = backupExportedMsg }
+                    .onFailure { statusBanner = it.message }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val content = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (!content.isNullOrBlank()) {
+                    backupJsonInput = content
+                    runCatching { metadataRepository.importBackupJson(content).getOrThrow() }
+                        .onSuccess { statusBanner = backupImportedMsg }
+                        .onFailure { statusBanner = it.message }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(showUpdateDialog) {
+        if (showUpdateDialog) {
+            checkingUpdates = true
+            updateStatusText = checkingUpdatesMsg
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val conn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6_000
+                        readTimeout = 6_000
+                        setRequestProperty("Accept", "application/vnd.github+json")
+                        setRequestProperty("User-Agent", "Chillio/1.4.0 (Android)")
+                    }
+                    try {
+                        val code = conn.responseCode
+                        if (code in 200..299) {
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            JSONObject(body).optString("tag_name").trim()
+                        } else {
+                            throw IllegalStateException("HTTP $code")
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }
+            checkingUpdates = false
+            updateStatusText = result.fold(
+                onSuccess = { tag ->
+                    val normalized = tag.removePrefix("v").removePrefix("V")
+                    if (tag.isBlank() || normalized == CURRENT_VERSION_TAG) {
+                        upToDateMsg
+                    } else {
+                        context.getString(DsR.string.settings_update_available, tag)
+                    }
+                },
+                onFailure = { err ->
+                    "$updateCheckFailedMsg (${err.message.orEmpty()})"
+                },
+            )
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item("hdr") {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 ChillioSectionHeader(stringResource(DsR.string.settings_title), iconRes = DsR.drawable.ic_settings, modifier = Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChillioGlassPill(stringResource(DsR.string.settings_premium_upsell), iconRes = DsR.drawable.ic_star_four_fill, onClick = { showUpsellDialog = true })
@@ -164,10 +276,13 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Tab Layout (TabBarLayoutPreference: Live / Movies / Shows / TV Guide)
+        // 2. Tab Layout
         item("tab_layout") {
             SettingsCard(title = stringResource(DsR.string.settings_tab_layout), iconRes = DsR.drawable.ic_layout_bold) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     HomeTabId.entries.forEach { tab ->
                         val visible = tab !in prefs.tabBarLayout.hidden
                         val label = when (tab) {
@@ -220,10 +335,14 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Language & Input Mode (TV D-Pad vs Touch Landscape)
+        // 4. Language & Input Mode
         item("lang_input") {
             SettingsCard(title = "${stringResource(DsR.string.settings_language)} • ${stringResource(DsR.string.settings_input_mode)}", iconRes = DsR.drawable.ic_translate_bold) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     ChillioGlassPill(stringResource(DsR.string.lang_english), selected = prefs.language == AppLanguage.ENGLISH) {
                         scope.launch {
                             profileRepository.updatePreferences { it.copy(language = AppLanguage.ENGLISH) }
@@ -250,44 +369,172 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Accounts & EPG Sources
+        // 5. Accounts (with Edit + metadata display) & EPG Sources (add / refresh / delete)
         item("accounts") {
             SettingsCard(title = stringResource(DsR.string.settings_accounts), iconRes = DsR.drawable.ic_plugs_connected_bold) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     accounts.forEach { account ->
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${account.nickname} (${account.type.name})", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(account.serverUrl, color = extended.mutedText, style = MaterialTheme.typography.labelSmall)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ChillioGlassPill(stringResource(DsR.string.action_sync)) {
-                                    scope.launch {
-                                        val res = accountRepository.syncAccount(account)
-                                        statusBanner = when (res) { is AppResult.Success -> "Synced ${account.nickname}"; is AppResult.Error -> res.message; AppResult.Loading -> null }
-                                    }
-                                }
-                                if (!account.epgUrl.isNullOrBlank()) {
-                                    ChillioGlassPill("EPG") {
-                                        scope.launch {
-                                            val r = epgRepository.refreshFromXmltv(account.id, account.epgUrl.orEmpty())
-                                            statusBanner = when (r) { is AppResult.Success -> "EPG loaded: ${r.data}"; is AppResult.Error -> r.message; AppResult.Loading -> null }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${account.nickname} (${account.type.name})", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(account.serverUrl, color = extended.mutedText, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val metaParts = buildList {
+                                        add("${stringResource(DsR.string.settings_account_status)}: ${account.statusText}")
+                                        account.expiresEpochMs?.takeIf { it > 0L }?.let { ms ->
+                                            val formatted = remember(ms) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms)) }
+                                            add("${stringResource(DsR.string.settings_account_expires)}: $formatted")
+                                        }
+                                        if (account.maxConnections != null) {
+                                            add("${stringResource(DsR.string.settings_account_connections)}: ${account.activeConnections ?: 0}/${account.maxConnections}")
                                         }
                                     }
+                                    Text(metaParts.joinToString(" · "), color = extended.mutedText, style = MaterialTheme.typography.labelSmall)
                                 }
-                                ChillioGlassPill(stringResource(DsR.string.action_delete), accentColor = extended.liveRed) {
-                                    scope.launch { accountRepository.deleteAccount(account.id) }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    ChillioGlassPill(stringResource(DsR.string.settings_account_edit), iconRes = DsR.drawable.ic_pencil_simple_bold) {
+                                        editingAccount = account
+                                        editNick = account.nickname
+                                        editUrl = account.serverUrl
+                                        editEpg = account.epgUrl.orEmpty()
+                                        editUa = account.userAgent.orEmpty()
+                                    }
+                                    ChillioGlassPill(stringResource(DsR.string.action_sync)) {
+                                        scope.launch {
+                                            val res = accountRepository.syncAccount(account)
+                                            statusBanner = when (res) {
+                                                is AppResult.Success -> "${account.nickname}: OK"
+                                                is AppResult.Error -> res.message
+                                                AppResult.Loading -> null
+                                            }
+                                        }
+                                    }
+                                    if (!account.epgUrl.isNullOrBlank()) {
+                                        ChillioGlassPill(stringResource(DsR.string.nav_epg)) {
+                                            scope.launch {
+                                                val r = epgRepository.refreshFromXmltv(account.id, account.epgUrl.orEmpty())
+                                                statusBanner = when (r) {
+                                                    is AppResult.Success -> "${r.data}"
+                                                    is AppResult.Error -> r.message
+                                                    AppResult.Loading -> null
+                                                }
+                                            }
+                                        }
+                                    }
+                                    ChillioGlassPill(stringResource(DsR.string.action_delete), accentColor = extended.liveRed) {
+                                        scope.launch { accountRepository.deleteAccount(account.id) }
+                                    }
                                 }
                             }
                         }
                     }
-                    Text("${stringResource(DsR.string.settings_epg_sources)}: ${epgSources.size}", color = extended.mutedText, style = MaterialTheme.typography.labelMedium)
-                    ChillioGlassPill(stringResource(DsR.string.action_add_account), iconRes = DsR.drawable.ic_plus_bold, onClick = onAddAccount)
+                    ChillioPrimaryButton(
+                        text = stringResource(DsR.string.action_add_account),
+                        onClick = onAddAccount,
+                        iconRes = DsR.drawable.ic_plus_bold,
+                    )
                 }
             }
         }
 
-        // 6. Player & Parental Preferences
+        // 5b. EPG Sources Management (add URL, refresh, delete)
+        item("epg_sources") {
+            SettingsCard(title = stringResource(DsR.string.settings_epg_sources), iconRes = DsR.drawable.ic_layout_bold) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = newEpgUrl,
+                            onValueChange = { newEpgUrl = it },
+                            label = { Text(stringResource(DsR.string.settings_epg_url)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ChillioGlassPill(stringResource(DsR.string.settings_epg_add_source), iconRes = DsR.drawable.ic_plus_bold) {
+                            val trimmed = newEpgUrl.trim()
+                            if (trimmed.isNotBlank()) {
+                                scope.launch {
+                                    val r = epgRepository.refreshFromXmltv("custom_${trimmed.hashCode()}", trimmed)
+                                    statusBanner = when (r) {
+                                        is AppResult.Success -> "${r.data}"
+                                        is AppResult.Error -> r.message
+                                        AppResult.Loading -> null
+                                    }
+                                    if (r is AppResult.Success) newEpgUrl = ""
+                                }
+                            }
+                        }
+                    }
+                    epgSources.forEach { src ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                src.sourceUrl,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                ChillioGlassPill(stringResource(DsR.string.action_sync)) {
+                                    scope.launch {
+                                        val r = epgRepository.refreshFromXmltv("src_${src.id}", src.sourceUrl)
+                                        statusBanner = when (r) {
+                                            is AppResult.Success -> "${r.data}"
+                                            is AppResult.Error -> r.message
+                                            AppResult.Loading -> null
+                                        }
+                                    }
+                                }
+                                ChillioGlassPill(stringResource(DsR.string.action_delete), accentColor = extended.liveRed) {
+                                    scope.launch { epgRepository.deleteSource(src.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5c. Manage Content (Hide / Show Categories)
+        item("manage_content") {
+            SettingsCard(title = stringResource(DsR.string.settings_manage_content), iconRes = DsR.drawable.ic_folder_bold) {
+                val allCats = remember(liveCategories, movieCategories, seriesCategories) {
+                    liveCategories.map { "live_${it.serverId}_${it.id}" to "${it.name} (LIVE)" } +
+                        movieCategories.map { "movie_${it.serverId}_${it.id}" to "${it.name} (MOVIE)" } +
+                        seriesCategories.map { "series_${it.serverId}_${it.id}" to "${it.name} (SERIES)" }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(DsR.string.settings_manage_content_hint), color = extended.mutedText, style = MaterialTheme.typography.bodySmall)
+                    if (allCats.isEmpty()) {
+                        Text(stringResource(DsR.string.settings_no_categories), color = extended.mutedText, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(allCats, key = { it.first }) { (key, label) ->
+                                val isVisible = key !in prefs.hiddenCategoryIds
+                                ChillioGlassPill(
+                                    label = label,
+                                    selected = isVisible,
+                                    onClick = { scope.launch { profileRepository.toggleHiddenCategory(key) } },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6. Player, External Player Selector & Parental Preferences
         item("player_prefs") {
             SettingsCard(title = stringResource(DsR.string.settings_player), iconRes = DsR.drawable.ic_sliders_horizontal_bold) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -312,31 +559,64 @@ fun SettingsScreen(
                     SettingSwitchRow(stringResource(DsR.string.settings_fallback_player), prefs.player.fallbackToNextPlayer) { v ->
                         scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(fallbackToNextPlayer = v)) } }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(DsR.string.settings_external_player), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.settings_external_system_default),
+                            selected = prefs.player.externalPlayerPackage.isNullOrBlank(),
+                            onClick = {
+                                scope.launch {
+                                    profileRepository.updatePreferences { it.copy(player = it.player.copy(externalPlayerPackage = null)) }
+                                }
+                            },
+                        )
+                        ExternalPlayerLauncher.supportedTargets.forEach { target ->
+                            ChillioGlassPill(
+                                label = target.displayName,
+                                selected = prefs.player.externalPlayerPackage == target.packageName,
+                                onClick = {
+                                    scope.launch {
+                                        profileRepository.updatePreferences { it.copy(player = it.player.copy(externalPlayerPackage = target.packageName)) }
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // 7. Connected Services Auth (OpenSubtitles / Trakt / Put.io) + Optional API Keys
-        item("services") {
-            SettingsCard(title = stringResource(DsR.string.settings_metadata_keys), iconRes = DsR.drawable.ic_link_bold) {
+        // 7. Connected Services Auth (transparent local config) + Optional API Keys
+        item("connected_services") {
+            SettingsCard(title = stringResource(DsR.string.settings_metadata_keys), iconRes = DsR.drawable.ic_lock_bold) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChillioGlassPill(stringResource(DsR.string.settings_opensubtitles)) { showAuthDialog = "OpenSubtitles" }
-                        ChillioGlassPill(stringResource(DsR.string.settings_trakt)) { showAuthDialog = "Trakt" }
-                        ChillioGlassPill(stringResource(DsR.string.settings_putio)) { showAuthDialog = "Put.io" }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val openSubsTitle = stringResource(DsR.string.settings_opensubtitles)
+                        val traktTitle = stringResource(DsR.string.settings_trakt)
+                        val putioTitle = stringResource(DsR.string.settings_putio)
+                        ChillioGlassPill(openSubsTitle) { showAuthDialog = openSubsTitle }
+                        ChillioGlassPill(traktTitle) { showAuthDialog = traktTitle }
+                        ChillioGlassPill(putioTitle) { showAuthDialog = putioTitle }
                         ChillioGlassPill(stringResource(DsR.string.settings_check_updates)) { showUpdateDialog = true }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(tmdbKey, { tmdbKey = it }, label = { Text("TMDB") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
-                        OutlinedTextField(traktKey, { traktKey = it }, label = { Text("Trakt") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
-                        OutlinedTextField(openSubsKey, { openSubsKey = it }, label = { Text("OpenSubtitles") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(tmdbKey, { tmdbKey = it }, label = { Text(stringResource(DsR.string.settings_tmdb_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(traktKey, { traktKey = it }, label = { Text(stringResource(DsR.string.settings_trakt_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(openSubsKey, { openSubsKey = it }, label = { Text(stringResource(DsR.string.settings_opensubtitles_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
                     }
                     ChillioGlassPill(stringResource(DsR.string.action_save)) {
                         scope.launch {
                             if (tmdbKey.isNotBlank()) metadataRepository.saveOptionalApiKey("tmdb", tmdbKey)
                             if (traktKey.isNotBlank()) metadataRepository.saveOptionalApiKey("trakt", traktKey)
                             if (openSubsKey.isNotBlank()) metadataRepository.saveOptionalApiKey("opensubtitles", openSubsKey)
-                            statusBanner = "API keys saved securely in Keystore"
+                            statusBanner = apiKeysSavedMsg
                         }
                     }
                 }
@@ -358,6 +638,7 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    if (folders.isEmpty()) Text(stringResource(DsR.string.folder_empty), color = extended.mutedText, style = MaterialTheme.typography.bodySmall)
                     folders.forEach { folder ->
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(folder.name, color = Color.White, style = MaterialTheme.typography.bodyMedium)
@@ -370,40 +651,105 @@ fun SettingsScreen(
             }
         }
 
-        // 9. Backup Export / Import
+        // 9. Backup Export / Import (SAF file pickers + JSON box)
         item("backup") {
             SettingsCard(title = stringResource(DsR.string.settings_backup), iconRes = DsR.drawable.ic_cloud_bold) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(backupJsonInput, { backupJsonInput = it }, label = { Text("JSON") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(DsR.string.settings_backup_note), color = extended.mutedText, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        backupJsonInput,
+                        { backupJsonInput = it },
+                        label = { Text(stringResource(DsR.string.settings_json_label)) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         ChillioGlassPill(stringResource(DsR.string.action_export_backup)) {
-                            scope.launch {
-                                backupJsonInput = metadataRepository.exportBackupJson()
-                                statusBanner = "Backup exported"
-                            }
+                            exportBackupLauncher.launch("chillio-backup.json")
                         }
                         ChillioGlassPill(stringResource(DsR.string.action_import_backup)) {
-                            scope.launch {
-                                runCatching { metadataRepository.importBackupJson(backupJsonInput).getOrThrow() }
-                                    .onSuccess { statusBanner = "Backup imported" }
-                                    .onFailure { statusBanner = it.message }
+                            if (backupJsonInput.isNotBlank()) {
+                                scope.launch {
+                                    runCatching { metadataRepository.importBackupJson(backupJsonInput).getOrThrow() }
+                                        .onSuccess { statusBanner = backupImportedMsg }
+                                        .onFailure { statusBanner = it.message }
+                                }
+                            } else {
+                                importBackupLauncher.launch(arrayOf("application/json", "*/*"))
                             }
                         }
                     }
                 }
             }
         }
-        item("space") { Spacer(Modifier.height(16.dp)) }
+
+        // 10. About
+        item("about") {
+            SettingsCard(title = stringResource(DsR.string.settings_about), iconRes = DsR.drawable.ic_info_bold) {
+                Text(stringResource(DsR.string.settings_about_body), color = extended.mutedText, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 
-    // Restored Chillio Premium / Upsell dialog (uses real premium_badge.webp)
+    // Account Edit Dialog
+    editingAccount?.let { acc ->
+        AlertDialog(
+            onDismissRequest = { editingAccount = null },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.settings_account_edit), color = Color.White) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(editNick, { editNick = it }, label = { Text(stringResource(DsR.string.label_nickname)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editUrl, { editUrl = it }, label = { Text(stringResource(DsR.string.label_server_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editEpg, { editEpg = it }, label = { Text(stringResource(DsR.string.label_epg_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(editUa, { editUa = it }, label = { Text(stringResource(DsR.string.label_user_agent)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_save),
+                    onClick = {
+                        scope.launch {
+                            accountRepository.updateAccountMetadata(
+                                accountId = acc.id,
+                                nickname = editNick,
+                                serverUrl = editUrl,
+                                epgUrl = editEpg.ifBlank { null },
+                                userAgent = editUa.ifBlank { null },
+                            )
+                            editingAccount = null
+                        }
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { editingAccount = null }) {
+                    Text(stringResource(DsR.string.action_cancel), color = Color.White)
+                }
+            },
+        )
+    }
+
+    // Premium / Upsell info dialog
     if (showUpsellDialog) {
         AlertDialog(
             onDismissRequest = { showUpsellDialog = false },
             containerColor = extended.cardElevated,
-            title = { ChillioPremiumBadge() },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChillioPremiumBadge()
+                    Text(stringResource(DsR.string.upsell_title), color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(DsR.string.upsell_benefit_custom_title), color = Color.White, fontWeight = FontWeight.Bold)
                     Text(stringResource(DsR.string.upsell_benefit_custom_sub), color = extended.mutedText, style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(DsR.string.upsell_benefit_discovery_title), color = Color.White, fontWeight = FontWeight.Bold)
@@ -415,9 +761,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = { showUpsellDialog = false }, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)) {
-                    Text(stringResource(DsR.string.action_close), fontWeight = FontWeight.Bold)
-                }
+                ChillioPrimaryButton(text = stringResource(DsR.string.action_close), onClick = { showUpsellDialog = false })
             },
         )
     }
@@ -439,7 +783,7 @@ fun SettingsScreen(
             onDismissRequest = { showUpdateDialog = false },
             containerColor = extended.cardElevated,
             title = { Text(stringResource(DsR.string.settings_check_updates), color = Color.White) },
-            text = { Text(stringResource(DsR.string.update_up_to_date), color = extended.mutedText) },
+            text = { Text(if (checkingUpdates) checkingUpdatesMsg else updateStatusText.orEmpty(), color = extended.mutedText) },
             confirmButton = {
                 TextButton(onClick = { showUpdateDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
             },
@@ -448,17 +792,21 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsCard(title: String, iconRes: Int, content: @Composable () -> Unit) {
+private fun SettingsCard(
+    title: String,
+    iconRes: Int,
+    content: @Composable () -> Unit,
+) {
     val extended = LocalChillioExtendedColors.current
     Surface(
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = extended.glassSurface,
         border = BorderStroke(1.dp, extended.glassBorder),
-        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(painterResource(iconRes), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(painterResource(iconRes), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             content()

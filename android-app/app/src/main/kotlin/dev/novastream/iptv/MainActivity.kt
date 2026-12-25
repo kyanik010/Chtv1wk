@@ -21,7 +21,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.os.LocaleListCompat
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -34,11 +36,14 @@ import dev.novastream.core.common.DeviceProfileDetector
 import dev.novastream.core.designsystem.ChillioBackground
 import dev.novastream.core.designsystem.ChillioTheme
 import dev.novastream.core.designsystem.ChillioTopTabBar
+import dev.novastream.core.designsystem.LoadingStateView
+import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.model.AppLanguage
 import dev.novastream.core.model.AppPreferences
 import dev.novastream.core.model.HomeTabId
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
+import dev.novastream.core.model.Profile
 import dev.novastream.feature.epg.EpgScreen
 import dev.novastream.feature.home.HomeScreen
 import dev.novastream.feature.live.LiveScreen
@@ -77,6 +82,9 @@ sealed interface Route {
         val startPositionMs: Long = 0L,
         val isLive: Boolean = false,
         val userAgent: String? = null,
+        val serverId: Long? = null,
+        val seriesId: String? = null,
+        val currentEpisodeId: String? = null,
     ) : Route
 }
 
@@ -90,31 +98,50 @@ class MainActivity : AppCompatActivity() {
         val container = (application as NovaStreamApplication).container
 
         setContent {
-            val prefs by container.profileRepository.preferences.collectAsState(initial = AppPreferences())
+            val loadedPrefs by container.profileRepository.preferences.collectAsState(initial = null)
+            val loadedProfiles by container.profileRepository.profiles.collectAsState(initial = null)
+            val effectivePrefs = loadedPrefs ?: AppPreferences()
             val configuration = LocalConfiguration.current
-            val deviceProfile = remember(configuration.screenWidthDp, prefs.inputModePreference) {
-                DeviceProfileDetector.detect(this@MainActivity, configuration.screenWidthDp, prefs.inputModePreference)
+            val deviceProfile = remember(configuration.screenWidthDp, effectivePrefs.inputModePreference) {
+                DeviceProfileDetector.detect(
+                    this@MainActivity,
+                    configuration.screenWidthDp,
+                    effectivePrefs.inputModePreference,
+                )
             }
 
             LaunchedEffect(Unit) {
                 container.profileRepository.ensureDefaultProfile()
+                container.profileRepository.clearAutoSelectIfInvalid()
             }
 
             ChillioTheme(
-                appTheme = prefs.theme,
-                language = prefs.language,
+                appTheme = effectivePrefs.theme,
+                language = effectivePrefs.language,
                 deviceProfile = deviceProfile,
             ) {
                 ChillioBackground {
-                    ChillioAppShell(
-                        container = container,
-                        prefs = prefs,
-                        deepLinkPlayer = pendingDeepLink,
-                        onDeepLinkConsumed = { pendingDeepLink = null },
-                        onApplyLanguage = { lang: AppLanguage ->
-                            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang.tag))
-                        },
-                    )
+                    val readyPrefs = loadedPrefs
+                    val readyProfiles = loadedProfiles
+                    if (readyPrefs == null || readyProfiles == null) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LoadingStateView(stringResource(DsR.string.onboarding_loading))
+                        }
+                    } else {
+                        ChillioAppShell(
+                            container = container,
+                            prefs = readyPrefs,
+                            profiles = readyProfiles,
+                            deepLinkPlayer = pendingDeepLink,
+                            onDeepLinkConsumed = { pendingDeepLink = null },
+                            onApplyLanguage = { lang: AppLanguage ->
+                                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(lang.tag))
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -155,6 +182,7 @@ class MainActivity : AppCompatActivity() {
 private fun ChillioAppShell(
     container: AppContainer,
     prefs: AppPreferences,
+    profiles: List<Profile>,
     deepLinkPlayer: Route.Player?,
     onDeepLinkConsumed: () -> Unit,
     onApplyLanguage: (AppLanguage) -> Unit,
@@ -162,7 +190,6 @@ private fun ChillioAppShell(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
-    val profiles by container.profileRepository.profiles.collectAsState(initial = emptyList())
     val activeProfile = profiles.firstOrNull { it.id == prefs.activeProfileId } ?: profiles.firstOrNull()
 
     val hideTopBar = destination?.let { d ->
@@ -195,6 +222,9 @@ private fun ChillioAppShell(
                 startPositionMs = req.startPositionMs,
                 isLive = req.isLive,
                 userAgent = req.userAgent,
+                serverId = req.serverId,
+                seriesId = req.seriesId,
+                currentEpisodeId = req.currentEpisodeId,
             ),
         )
     }
@@ -220,8 +250,20 @@ private fun ChillioAppShell(
         }
     }
 
-    val startRoute: Route = remember(prefs.onboardingCompleted) {
-        if (prefs.onboardingCompleted) Route.Home else Route.Onboarding
+    val autoSelectProfile = remember {
+        prefs.autoSelectProfileId?.let { id -> profiles.firstOrNull { it.id == id } }
+    }
+    LaunchedEffect(Unit) {
+        if (autoSelectProfile != null && autoSelectProfile.passcodeHash == null) {
+            container.profileRepository.setActiveProfile(autoSelectProfile.id)
+        }
+    }
+    val startRoute: Route = remember {
+        when {
+            !prefs.onboardingCompleted -> Route.Onboarding
+            autoSelectProfile != null && autoSelectProfile.passcodeHash != null -> Route.Profiles
+            else -> Route.Home
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
@@ -247,6 +289,12 @@ private fun ChillioAppShell(
                 onOpenSettings = {
                     navController.navigate(Route.Settings) {
                         popUpTo<Route.Home> { saveState = true }
+                        launchSingleTop = true
+                    }
+                },
+                onLogoClick = {
+                    navController.navigate(Route.Home) {
+                        popUpTo<Route.Home> { inclusive = false }
                         launchSingleTop = true
                     }
                 },
@@ -395,9 +443,13 @@ private fun ChillioAppShell(
                             startPositionMs = args.startPositionMs,
                             isLive = args.isLive,
                             userAgent = args.userAgent,
+                            serverId = args.serverId,
+                            seriesId = args.seriesId,
+                            currentEpisodeId = args.currentEpisodeId,
                         ),
                         okHttpClient = container.okHttpClient,
                         accountRepository = container.accountRepository,
+                        epgRepository = container.epgRepository,
                         profileRepository = container.profileRepository,
                         onBack = { navController.popBackStack() },
                     )

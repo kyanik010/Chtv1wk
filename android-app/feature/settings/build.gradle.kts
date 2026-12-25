@@ -14,10 +14,10 @@ android {
 dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.compose.material.icons.extended)
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
+    implementation(project(":core:player-api"))
     implementation(project(":data:accounts"))
     implementation(project(":data:epg"))
     implementation(project(":data:metadata"))

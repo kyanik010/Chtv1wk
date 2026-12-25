@@ -157,7 +157,7 @@ fun EpgScreen(
                         Spacer(Modifier.width(14.dp))
                         Button(
                             onClick = {
-                                onPlay(PlaybackRequest("live_${matchedLive.serverId}_${matchedLive.id}", MediaItemType.LIVE, matchedLive.name, subtitle = prog.title, url = matchedLive.playbackUrl, posterUrl = matchedLive.logoUrl, isLive = true))
+                                onPlay(PlaybackRequest("live_${matchedLive.serverId}_${matchedLive.id}", MediaItemType.LIVE, matchedLive.name, subtitle = prog.title, url = matchedLive.playbackUrl, posterUrl = matchedLive.logoUrl, isLive = true, serverId = matchedLive.serverId))
                             },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
@@ -194,7 +194,7 @@ fun EpgScreen(
                             ChillioFocusCard(
                                 onClick = {
                                     if (matchedLive != null) {
-                                        onPlay(PlaybackRequest("live_${matchedLive.serverId}_${matchedLive.id}", MediaItemType.LIVE, matchedLive.name, url = matchedLive.playbackUrl, posterUrl = matchedLive.logoUrl, isLive = true))
+                                        onPlay(PlaybackRequest("live_${matchedLive.serverId}_${matchedLive.id}", MediaItemType.LIVE, matchedLive.name, url = matchedLive.playbackUrl, posterUrl = matchedLive.logoUrl, isLive = true, serverId = matchedLive.serverId))
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
@@ -206,7 +206,11 @@ fun EpgScreen(
                                     Text(chName, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                            if (programs.isEmpty()) {
+                                Box(modifier = Modifier.weight(1f).height(64.dp), contentAlignment = Alignment.CenterStart) {
+                                    Text(stringResource(DsR.string.epg_no_programs), color = extended.mutedText, style = MaterialTheme.typography.bodySmall)
+                                }
+                            } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                                 items(programs, key = { "${ch.uid}_${it.id}" }) { prog ->
                                     val isNow = System.currentTimeMillis() in prog.startEpochMs..prog.endEpochMs
                                     val isSel = selectedProgram?.second?.id == prog.id && selectedProgram?.first?.uid == ch.uid

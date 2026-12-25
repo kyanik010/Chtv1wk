@@ -14,16 +14,17 @@ android {
 dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.compose.material.icons.extended)
     implementation(libs.media3.common)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
     implementation(libs.okhttp)
+    implementation(libs.coil.compose)
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:player-api"))
     implementation(project(":core:player-media3"))
     implementation(project(":data:accounts"))
+    implementation(project(":data:epg"))
     implementation(project(":data:profiles"))
 }
