@@ -3,6 +3,8 @@ package dev.novastream.feature.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.graphics.Typeface
 import android.media.AudioManager
@@ -36,9 +38,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -84,6 +88,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -105,6 +110,8 @@ import dev.novastream.core.designsystem.ChillioExternalPlaybackDialog
 import dev.novastream.core.designsystem.ChillioGlassPill
 import dev.novastream.core.designsystem.ChillioOutlinedButton
 import dev.novastream.core.designsystem.ChillioPrimaryButton
+import dev.novastream.core.designsystem.ChilphoneColors
+import dev.novastream.core.designsystem.ChilphoneRadii
 import dev.novastream.core.designsystem.FocusableCard
 import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.PulsingWaveLoader
@@ -154,6 +161,8 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember(audioManager) { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     val layoutDirection = LocalLayoutDirection.current
@@ -502,6 +511,7 @@ fun PlayerScreen(
             val snap = primaryEngine.state.value
             saveWatchProgress(snap.positionMs, snap.durationMs)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             secondaryEngine?.release()
             secondaryEngine = null
             primaryEngine.release()
@@ -810,15 +820,18 @@ fun PlayerScreen(
             visible = showNextEpisodeOverlay && nextEpisode != null && snapshot.errorMessage == null,
             enter = fadeIn() + slideInHorizontally { it / 2 },
             exit = fadeOut() + slideOutHorizontally { it / 2 },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 96.dp),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 92.dp),
         ) {
             val ep = nextEpisode
             if (ep != null) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.88f),
-                    shape = RoundedCornerShape(14.dp),
+                    color = ChilphoneColors.Surface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(ChilphoneRadii.Card.dp),
                     border = BorderStroke(1.dp, LocalChillioExtendedColors.current.glassBorder),
-                    modifier = Modifier.width(310.dp),
+                    modifier = Modifier.width(minOf(300.dp, configuration.screenWidthDp.dp - 32.dp)),
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -894,8 +907,11 @@ fun PlayerScreen(
         if (statusBanner != null) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 16.dp),
+                shape = RoundedCornerShape(ChilphoneRadii.Control.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp),
             ) {
                 Text(
                     statusBanner.orEmpty(),
@@ -913,10 +929,11 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .background(Brush.verticalGradient(listOf(ChilphoneColors.Obsidian.copy(alpha = 0.90f), Color.Transparent)))
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     OsdIconButton(
                         iconRes = DsR.drawable.ic_arrow_left_bold,
@@ -976,8 +993,9 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, ChilphoneColors.Obsidian.copy(alpha = 0.94f))))
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (!currentRequest.isLive && snapshot.durationMs > 0L) {
@@ -1079,6 +1097,17 @@ fun PlayerScreen(
                                     activeDialog = PlayerDialog.MULTIVIEW
                                 }
                             }
+                            PlayerChipAction(
+                                iconRes = DsR.drawable.ic_frame_corners_bold,
+                                label = stringResource(if (isLandscape) DsR.string.player_portrait else DsR.string.player_landscape),
+                            ) {
+                                activity?.requestedOrientation = if (isLandscape) {
+                                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                                } else {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                }
+                                osdInteractionTick++
+                            }
                             PlayerChipAction(DsR.drawable.ic_arrow_line_right_bold, stringResource(DsR.string.action_play_external)) {
                                 activeDialog = PlayerDialog.EXTERNAL
                             }
@@ -1095,12 +1124,18 @@ fun PlayerScreen(
             exit = slideOutHorizontally { it },
             modifier = Modifier.align(Alignment.CenterEnd),
         ) {
+            val drawerWidth = minOf(320.dp, configuration.screenWidthDp.dp * 0.85f)
             Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                modifier = Modifier.width(360.dp).fillMaxHeight(),
+                color = ChilphoneColors.Surface.copy(alpha = 0.97f),
+                shape = RoundedCornerShape(topStart = ChilphoneRadii.Panel.dp, bottomStart = ChilphoneRadii.Panel.dp),
+                modifier = Modifier.width(drawerWidth).fillMaxHeight(),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
@@ -1678,15 +1713,16 @@ private fun PlayerChipAction(iconRes: Int, label: String, onClick: () -> Unit) {
         label = "player_chip_scale",
     )
     Surface(
-        color = if (focused) Color.White else LocalChillioExtendedColors.current.glassSurface,
-        shape = CircleShape,
-        border = BorderStroke(
-            width = if (focused) 2.dp else 1.dp,
-            color = if (focused) LocalChillioExtendedColors.current.focusRing else LocalChillioExtendedColors.current.glassBorder,
-        ),
+        color = if (focused) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(ChilphoneRadii.Control.dp),
+        border = if (focused) {
+            BorderStroke(2.dp, LocalChillioExtendedColors.current.focusRing)
+        } else {
+            null
+        },
         modifier = Modifier
             .scale(scale)
-            .sizeIn(minHeight = 44.dp)
+            .sizeIn(minHeight = 42.dp)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick),
