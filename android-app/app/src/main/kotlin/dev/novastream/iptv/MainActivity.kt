@@ -2,18 +2,20 @@ package dev.novastream.iptv
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,8 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.core.os.LocaleListCompat
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
@@ -33,9 +36,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import dev.novastream.core.common.DeviceProfileDetector
+import dev.novastream.core.designsystem.ChilphoneBottomNavBar
+import dev.novastream.core.designsystem.ChilphoneColors
+import dev.novastream.core.designsystem.ChilphoneTopHeader
 import dev.novastream.core.designsystem.ChillioBackground
 import dev.novastream.core.designsystem.ChillioTheme
-import dev.novastream.core.designsystem.ChillioTopTabBar
 import dev.novastream.core.designsystem.LoadingStateView
 import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.model.AppLanguage
@@ -53,6 +58,7 @@ import dev.novastream.feature.player.PlayerScreen
 import dev.novastream.feature.profiles.ProfilesScreen
 import dev.novastream.feature.search.SearchScreen
 import dev.novastream.feature.settings.SettingsScreen
+import dev.novastream.feature.vod.FavoritesScreen
 import dev.novastream.feature.vod.MovieDetailScreen
 import dev.novastream.feature.vod.MoviesScreen
 import dev.novastream.feature.vod.SeriesDetailScreen
@@ -67,6 +73,7 @@ sealed interface Route {
     @Serializable data object Live : Route
     @Serializable data object Movies : Route
     @Serializable data object Series : Route
+    @Serializable data object Favorites : Route
     @Serializable data class MovieDetail(val serverId: Long, val movieId: String) : Route
     @Serializable data class SeriesDetail(val serverId: Long, val seriesId: String) : Route
     @Serializable data object Epg : Route
@@ -93,7 +100,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val obsidian = ChilphoneColors.Obsidian.toArgb()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(obsidian),
+            navigationBarStyle = SystemBarStyle.dark(obsidian),
+        )
         pendingDeepLink = parseDeepLink(intent)
         val container = (application as NovaStreamApplication).container
 
@@ -131,7 +142,7 @@ class MainActivity : AppCompatActivity() {
                             LoadingStateView(stringResource(DsR.string.onboarding_loading))
                         }
                     } else {
-                        ChillioAppShell(
+                        ChilphoneAppShell(
                             container = container,
                             prefs = readyPrefs,
                             profiles = readyProfiles,
@@ -155,7 +166,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun parseDeepLink(intent: Intent?): Route.Player? {
         val uri = intent?.data ?: return null
-        val schemeOk = uri.scheme == "chillio" || uri.scheme == "novastream"
+        val schemeOk = uri.scheme == "chilphone" || uri.scheme == "chillio" || uri.scheme == "novastream"
         if (!schemeOk || uri.host != "play") return null
         val streamUrl = uri.getQueryParameter("url")?.trim().orEmpty()
         if (streamUrl.isBlank()) return null
@@ -172,14 +183,14 @@ class MainActivity : AppCompatActivity() {
 }
 
 /**
- * Restored Chillio 1.4.0 Navigation Shell:
- * - Replaces the generic Material3 NavigationRail with Chillio's Top Tab Bar
- *   (Live / Movies / Shows / TV Guide + Search / Profile Avatar / Settings).
- * - Preserves TabBarLayoutPreference customization (tab ordering & visibility).
- * - Matches classes.dex Fade Enter/Exit transitions and single-activity NavController.
+ * Chilphone Portrait-First Navigation Shell:
+ * - Compact obsidian top header (Chillio logo + Search / Settings / Profile Avatar)
+ * - Thumb-reachable bottom navigation bar (Home / Live / Movies / Shows / Guide)
+ * - Automatically hides chrome on full-bleed flows (Onboarding, AddAccount, Profiles, Details, Player)
+ * - Preserves TabBarLayoutPreference customization, deep links, and saved state.
  */
 @Composable
-private fun ChillioAppShell(
+private fun ChilphoneAppShell(
     container: AppContainer,
     prefs: AppPreferences,
     profiles: List<Profile>,
@@ -192,17 +203,23 @@ private fun ChillioAppShell(
     val destination = backStackEntry?.destination
     val activeProfile = profiles.firstOrNull { it.id == prefs.activeProfileId } ?: profiles.firstOrNull()
 
-    val hideTopBar = destination?.let { d ->
+    val isFullScreenRoute = destination?.let { d ->
         d.hasRoute<Route.Onboarding>() ||
             d.hasRoute<Route.AddAccount>() ||
             d.hasRoute<Route.Profiles>() ||
-            d.hasRoute<Route.Player>()
+            d.hasRoute<Route.Player>() ||
+            d.hasRoute<Route.MovieDetail>() ||
+            d.hasRoute<Route.SeriesDetail>()
     } ?: true
 
+    val hideTopBar = isFullScreenRoute || destination?.hasRoute<Route.Settings>() == true || destination?.hasRoute<Route.Favorites>() == true
+    val hideBottomBar = isFullScreenRoute
+
+    val homeActive = destination?.hasRoute<Route.Home>() == true
     val activeTab: HomeTabId? = when {
         destination?.hasRoute<Route.Live>() == true -> HomeTabId.LIVE
-        destination?.hasRoute<Route.Movies>() == true || destination?.hasRoute<Route.MovieDetail>() == true -> HomeTabId.MOVIES
-        destination?.hasRoute<Route.Series>() == true || destination?.hasRoute<Route.SeriesDetail>() == true -> HomeTabId.SHOWS
+        destination?.hasRoute<Route.Movies>() == true -> HomeTabId.MOVIES
+        destination?.hasRoute<Route.Series>() == true -> HomeTabId.SHOWS
         destination?.hasRoute<Route.Epg>() == true -> HomeTabId.TV_GUIDE
         else -> null
     }
@@ -227,6 +244,13 @@ private fun ChillioAppShell(
                 currentEpisodeId = req.currentEpisodeId,
             ),
         )
+    }
+
+    val navigateHome: () -> Unit = {
+        navController.navigate(Route.Home) {
+            popUpTo<Route.Home> { inclusive = false }
+            launchSingleTop = true
+        }
     }
 
     val navigateTopTab: (HomeTabId) -> Unit = { tab ->
@@ -266,194 +290,218 @@ private fun ChillioAppShell(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (!hideTopBar) {
-            ChillioTopTabBar(
-                tabs = prefs.tabBarLayout.visibleTabs,
-                activeTab = activeTab,
-                searchActive = searchActive,
-                settingsActive = settingsActive,
-                profileName = activeProfile?.name,
-                onSelectTab = navigateTopTab,
-                onOpenSearch = {
-                    navController.navigate(Route.Search) {
-                        popUpTo<Route.Home> { saveState = true }
-                        launchSingleTop = true
-                    }
-                },
-                onOpenProfiles = {
-                    navController.navigate(Route.Profiles) {
-                        launchSingleTop = true
-                    }
-                },
-                onOpenSettings = {
-                    navController.navigate(Route.Settings) {
-                        popUpTo<Route.Home> { saveState = true }
-                        launchSingleTop = true
-                    }
-                },
-                onLogoClick = {
-                    navController.navigate(Route.Home) {
-                        popUpTo<Route.Home> { inclusive = false }
-                        launchSingleTop = true
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+    val isPlayerRoute = destination?.hasRoute<Route.Player>() == true
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            NavHost(
-                navController = navController,
-                startDestination = startRoute,
-                enterTransition = { fadeIn(animationSpec = tween(180)) },
-                exitTransition = { fadeOut(animationSpec = tween(140)) },
-                popEnterTransition = { fadeIn(animationSpec = tween(160)) },
-                popExitTransition = { fadeOut(animationSpec = tween(120)) },
-            ) {
-                composable<Route.Onboarding> {
-                    OnboardingScreen(
-                        onGetStarted = {
-                            navController.navigate(Route.Home) {
-                                popUpTo<Route.Onboarding> { inclusive = true }
-                            }
-                        },
-                        onAddAccount = { navController.navigate(Route.AddAccount) },
-                    )
-                }
-                composable<Route.AddAccount> {
-                    AddAccountScreen(
-                        accountRepository = container.accountRepository,
-                        epgRepository = container.epgRepository,
-                        profileRepository = container.profileRepository,
-                        onDone = {
-                            navController.navigate(Route.Home) {
-                                popUpTo(navController.graph.id) { inclusive = true }
-                            }
-                        },
-                        onCancel = { navController.popBackStack() },
-                    )
-                }
-                composable<Route.Profiles> {
-                    ProfilesScreen(
-                        profileRepository = container.profileRepository,
-                        onProfileSelected = {
-                            navController.navigate(Route.Home) {
-                                popUpTo<Route.Profiles> { inclusive = true }
-                            }
-                        },
-                    )
-                }
-                composable<Route.Home> {
-                    HomeScreen(
-                        accountRepository = container.accountRepository,
-                        profileRepository = container.profileRepository,
-                        onAddAccount = { navController.navigate(Route.AddAccount) },
-                        onOpenLive = { navigateTopTab(HomeTabId.LIVE) },
-                        onOpenMovies = { navigateTopTab(HomeTabId.MOVIES) },
-                        onOpenSeries = { navigateTopTab(HomeTabId.SHOWS) },
-                        onOpenEpg = { navigateTopTab(HomeTabId.TV_GUIDE) },
-                        onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
-                        onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
-                        onPlay = navigateToPlayer,
-                    )
-                }
-                composable<Route.Live> {
-                    LiveScreen(
-                        accountRepository = container.accountRepository,
-                        profileRepository = container.profileRepository,
-                        onPlay = navigateToPlayer,
-                    )
-                }
-                composable<Route.Movies> {
-                    MoviesScreen(
-                        accountRepository = container.accountRepository,
-                        profileRepository = container.profileRepository,
-                        onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
-                    )
-                }
-                composable<Route.Series> {
-                    SeriesScreen(
-                        accountRepository = container.accountRepository,
-                        profileRepository = container.profileRepository,
-                        onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
-                    )
-                }
-                composable<Route.MovieDetail> { entry ->
-                    val args = entry.toRoute<Route.MovieDetail>()
-                    MovieDetailScreen(
-                        serverId = args.serverId,
-                        movieId = args.movieId,
-                        accountRepository = container.accountRepository,
-                        profileRepository = container.profileRepository,
-                        onBack = { navController.popBackStack() },
-                        onPlay = navigateToPlayer,
-                    )
-                }
-                composable<Route.SeriesDetail> { entry ->
-                    val args = entry.toRoute<Route.SeriesDetail>()
-                    SeriesDetailScreen(
-                        serverId = args.serverId,
-                        seriesId = args.seriesId,
-                        accountRepository = container.accountRepository,
-                        profileRepository = container.profileRepository,
-                        onBack = { navController.popBackStack() },
-                        onPlay = navigateToPlayer,
-                    )
-                }
-                composable<Route.Epg> {
-                    EpgScreen(
-                        accountRepository = container.accountRepository,
-                        epgRepository = container.epgRepository,
-                        onPlay = navigateToPlayer,
-                    )
-                }
-                composable<Route.Search> {
-                    SearchScreen(
-                        metadataRepository = container.metadataRepository,
-                        epgRepository = container.epgRepository,
-                        profileRepository = container.profileRepository,
-                        onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
-                        onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
-                        onPlay = navigateToPlayer,
-                    )
-                }
-                composable<Route.Settings> {
-                    SettingsScreen(
-                        accountRepository = container.accountRepository,
-                        epgRepository = container.epgRepository,
-                        metadataRepository = container.metadataRepository,
-                        profileRepository = container.profileRepository,
-                        onAddAccount = { navController.navigate(Route.AddAccount) },
-                        onApplyLanguage = onApplyLanguage,
-                        onOpenProfiles = { navController.navigate(Route.Profiles) },
-                    )
-                }
-                composable<Route.Player> { entry ->
-                    val args = entry.toRoute<Route.Player>()
-                    val itemType = runCatching { MediaItemType.valueOf(args.itemTypeName) }.getOrDefault(MediaItemType.LIVE)
-                    PlayerScreen(
-                        request = PlaybackRequest(
-                            itemKey = args.itemKey,
-                            itemType = itemType,
-                            title = args.title,
-                            subtitle = args.subtitle,
-                            url = args.url,
-                            posterUrl = args.posterUrl,
-                            startPositionMs = args.startPositionMs,
-                            isLive = args.isLive,
-                            userAgent = args.userAgent,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (!isPlayerRoute) Modifier.statusBarsPadding() else Modifier),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (!isPlayerRoute) Modifier.navigationBarsPadding() else Modifier),
+        ) {
+            if (!hideTopBar) {
+                ChilphoneTopHeader(
+                    searchActive = searchActive,
+                    settingsActive = settingsActive,
+                    profileName = activeProfile?.name,
+                    onLogoClick = navigateHome,
+                    onOpenSearch = {
+                        navController.navigate(Route.Search) {
+                            popUpTo<Route.Home> { saveState = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenProfiles = {
+                        navController.navigate(Route.Profiles) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenSettings = {
+                        navController.navigate(Route.Settings) {
+                            popUpTo<Route.Home> { saveState = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                NavHost(
+                    navController = navController,
+                    startDestination = startRoute,
+                    enterTransition = { fadeIn(animationSpec = tween(180)) },
+                    exitTransition = { fadeOut(animationSpec = tween(140)) },
+                    popEnterTransition = { fadeIn(animationSpec = tween(160)) },
+                    popExitTransition = { fadeOut(animationSpec = tween(120)) },
+                ) {
+                    composable<Route.Onboarding> {
+                        OnboardingScreen(
+                            onGetStarted = {
+                                navController.navigate(Route.Home) {
+                                    popUpTo<Route.Onboarding> { inclusive = true }
+                                }
+                            },
+                            onAddAccount = { navController.navigate(Route.AddAccount) },
+                        )
+                    }
+                    composable<Route.AddAccount> {
+                        AddAccountScreen(
+                            accountRepository = container.accountRepository,
+                            epgRepository = container.epgRepository,
+                            profileRepository = container.profileRepository,
+                            onDone = {
+                                navController.navigate(Route.Home) {
+                                    popUpTo(navController.graph.id) { inclusive = true }
+                                }
+                            },
+                            onCancel = { navController.popBackStack() },
+                        )
+                    }
+                    composable<Route.Profiles> {
+                        ProfilesScreen(
+                            profileRepository = container.profileRepository,
+                            onProfileSelected = {
+                                navController.navigate(Route.Home) {
+                                    popUpTo<Route.Profiles> { inclusive = true }
+                                }
+                            },
+                        )
+                    }
+                    composable<Route.Home> {
+                        HomeScreen(
+                            accountRepository = container.accountRepository,
+                            profileRepository = container.profileRepository,
+                            onAddAccount = { navController.navigate(Route.AddAccount) },
+                            onOpenLive = { navigateTopTab(HomeTabId.LIVE) },
+                            onOpenMovies = { navigateTopTab(HomeTabId.MOVIES) },
+                            onOpenSeries = { navigateTopTab(HomeTabId.SHOWS) },
+                            onOpenEpg = { navigateTopTab(HomeTabId.TV_GUIDE) },
+                            onOpenFavorites = { navController.navigate(Route.Favorites) },
+                            onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
+                            onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.Live> {
+                        LiveScreen(
+                            accountRepository = container.accountRepository,
+                            profileRepository = container.profileRepository,
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.Movies> {
+                        MoviesScreen(
+                            accountRepository = container.accountRepository,
+                            profileRepository = container.profileRepository,
+                            onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
+                        )
+                    }
+                    composable<Route.Series> {
+                        SeriesScreen(
+                            accountRepository = container.accountRepository,
+                            profileRepository = container.profileRepository,
+                            onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
+                        )
+                    }
+                    composable<Route.Favorites> {
+                        FavoritesScreen(
+                            profileRepository = container.profileRepository,
+                            onBack = { navController.popBackStack() },
+                            onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
+                            onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.MovieDetail> { entry ->
+                        val args = entry.toRoute<Route.MovieDetail>()
+                        MovieDetailScreen(
+                            serverId = args.serverId,
+                            movieId = args.movieId,
+                            accountRepository = container.accountRepository,
+                            profileRepository = container.profileRepository,
+                            onBack = { navController.popBackStack() },
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.SeriesDetail> { entry ->
+                        val args = entry.toRoute<Route.SeriesDetail>()
+                        SeriesDetailScreen(
                             serverId = args.serverId,
                             seriesId = args.seriesId,
-                            currentEpisodeId = args.currentEpisodeId,
-                        ),
-                        okHttpClient = container.okHttpClient,
-                        accountRepository = container.accountRepository,
-                        epgRepository = container.epgRepository,
-                        profileRepository = container.profileRepository,
-                        onBack = { navController.popBackStack() },
-                    )
+                            accountRepository = container.accountRepository,
+                            profileRepository = container.profileRepository,
+                            onBack = { navController.popBackStack() },
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.Epg> {
+                        EpgScreen(
+                            accountRepository = container.accountRepository,
+                            epgRepository = container.epgRepository,
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.Search> {
+                        SearchScreen(
+                            metadataRepository = container.metadataRepository,
+                            epgRepository = container.epgRepository,
+                            profileRepository = container.profileRepository,
+                            onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
+                            onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
+                            onPlay = navigateToPlayer,
+                        )
+                    }
+                    composable<Route.Settings> {
+                        SettingsScreen(
+                            accountRepository = container.accountRepository,
+                            epgRepository = container.epgRepository,
+                            metadataRepository = container.metadataRepository,
+                            profileRepository = container.profileRepository,
+                            onAddAccount = { navController.navigate(Route.AddAccount) },
+                            onApplyLanguage = onApplyLanguage,
+                            onOpenProfiles = { navController.navigate(Route.Profiles) },
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
+                    composable<Route.Player> { entry ->
+                        val args = entry.toRoute<Route.Player>()
+                        val itemType = runCatching { MediaItemType.valueOf(args.itemTypeName) }.getOrDefault(MediaItemType.LIVE)
+                        PlayerScreen(
+                            request = PlaybackRequest(
+                                itemKey = args.itemKey,
+                                itemType = itemType,
+                                title = args.title,
+                                subtitle = args.subtitle,
+                                url = args.url,
+                                posterUrl = args.posterUrl,
+                                startPositionMs = args.startPositionMs,
+                                isLive = args.isLive,
+                                userAgent = args.userAgent,
+                                serverId = args.serverId,
+                                seriesId = args.seriesId,
+                                currentEpisodeId = args.currentEpisodeId,
+                            ),
+                            okHttpClient = container.okHttpClient,
+                            accountRepository = container.accountRepository,
+                            epgRepository = container.epgRepository,
+                            profileRepository = container.profileRepository,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
+            }
+
+            if (!hideBottomBar) {
+                ChilphoneBottomNavBar(
+                    visibleTabs = prefs.tabBarLayout.visibleTabs,
+                    homeActive = homeActive,
+                    activeTab = activeTab,
+                    onSelectHome = navigateHome,
+                    onSelectTab = navigateTopTab,
+                )
             }
         }
     }
