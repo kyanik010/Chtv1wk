@@ -46,6 +46,25 @@ jobs:
           gradle-version: '8.11.1'
           cache-read-only: false
 
+      - name: Cache Robolectric runtime jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-14-10818077-i7-v1
+
+      - name: Pre-fetch Robolectric SDK jar via Google Maven mirror (avoid 429)
+        run: |
+          VER="14-robolectric-10818077-i7"
+          DIR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$VER"
+          mkdir -p "$DIR"
+          MIRROR="https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$VER"
+          for ext in pom pom.sha1 jar jar.sha1; do
+            FILE="$DIR/android-all-instrumented-$VER.$ext"
+            if [ ! -s "$FILE" ]; then
+              curl -fsSL --retry 4 --retry-delay 2 "$MIRROR/android-all-instrumented-$VER.$ext" -o "$FILE"
+            fi
+          done
+
       - name: Decode optional release keystore (if GitHub Secrets are configured)
         id: signing
         env:
@@ -75,6 +94,8 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8" \
             -Dkotlin.daemon.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=1024m" \
             -Pkotlin.compiler.execution.strategy=daemon \
+            -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2/ \
+            -Drobolectric.dependency.repo.id=google-maven-central-mirror \
             testDebugUnitTest \
             :app:lintDebug \
             :app:assembleDebug \
