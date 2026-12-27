@@ -34,84 +34,80 @@ data class DetectedStreamingProvider(
  * to canonical streaming provider IDs using strict word-boundary rules.
  *
  * Distinct services are never merged (e.g., Hulu != Peacock != Paramount+ != Apple TV+ != Disney+ != Prime Video != Netflix),
- * while known spelling/branding variants of the same platform map to one stable ID (e.g., "HBO Max" / "Max" -> "max").
+ * while known spelling/branding variants of the same platform map to one stable ID (e.g., "HBO Max" / "Max" -> "hbo").
  */
 object IptvProviderCatalog {
     val specs: List<StreamingProviderSpec> = listOf(
         StreamingProviderSpec(
             id = "netflix",
             displayName = "Netflix",
-            categoryPatterns = listOf(Regex("""netflix|nf""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""netflix""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bnetflix\b|\bnf\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bnetflix\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "hulu",
             displayName = "Hulu",
-            categoryPatterns = listOf(Regex("""hulu""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""hulu""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bhulu\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bhulu\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "peacock",
             displayName = "Peacock",
-            categoryPatterns = listOf(Regex("""peacock""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""peacock""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bpeacock\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bpeacock\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "paramount",
             displayName = "Paramount+",
-            categoryPatterns = listOf(Regex("""paramount\s*(\+|plus)?""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""paramount\s*(\+|plus)|paramount""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bparamount(?:\s*(?:\+|plus))?\b|\bparamount\+""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bparamount\s*(?:\+|plus)|\bparamount\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "apple",
             displayName = "Apple TV+",
-            categoryPatterns = listOf(Regex("""apple\s*tv\s*(\+|plus)?|appletv\s*(\+|plus)?""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""apple\s*tv\s*(\+|plus)|appletv\s*(\+|plus)?""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bapple\s*tv\s*(?:\+|plus)?|\bappletv\s*(?:\+|plus)?""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bapple\s*tv\s*(?:\+|plus)?|\bappletv\s*(?:\+|plus)?""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "hbo",
             displayName = "Max",
-            categoryPatterns = listOf(Regex("""hbo\s*max|hbo|max\s+originals?|warner\s*max""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""hbo\s*max|hbo""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bhbo\s*max\b|\bhbo\b|\bmax\s+originals?\b|\bwarner\s*max\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bhbo\s*max\b|\bhbo\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "disney",
             displayName = "Disney+",
-            categoryPatterns = listOf(Regex("""disney\s*(\+|plus)?|disneyplus""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""disney\s*(\+|plus)|disneyplus""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bdisney\s*(?:\+|plus)?|\bdisneyplus\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bdisney\s*(?:\+|plus)|\bdisneyplus\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "prime",
             displayName = "Prime Video",
-            categoryPatterns = listOf(Regex("""prime\s*video|amazon\s*prime|amazon\s*video|prime\s*originals?""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""prime\s*video|amazon\s*prime""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bprime\s*video\b|\bamazon\s*prime\b|\bamazon\s*video\b|\bprime\s*originals?\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bprime\s*video\b|\bamazon\s*prime\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "showtime",
             displayName = "Showtime",
-            categoryPatterns = listOf(Regex("""showtime""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""showtime""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bshowtime\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bshowtime\b""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "shahid",
             displayName = "Shahid",
-            categoryPatterns = listOf(Regex("""shahid|شاهد""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""shahid|شاهد""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bshahid\b|شاهد""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bshahid\b|شاهد""", RegexOption.IGNORE_CASE)),
         ),
         StreamingProviderSpec(
             id = "watchit",
             displayName = "WatchIt",
-            categoryPatterns = listOf(Regex("""watch\s*it""", RegexOption.IGNORE_CASE)),
-            titlePatterns = listOf(Regex("""watch\s*it""", RegexOption.IGNORE_CASE)),
+            categoryPatterns = listOf(Regex("""\bwatch\s*it\b""", RegexOption.IGNORE_CASE)),
+            titlePatterns = listOf(Regex("""\bwatch\s*it\b""", RegexOption.IGNORE_CASE)),
         ),
     )
 
     private val specsById: Map<String, StreamingProviderSpec> = specs.associateBy { it.id }
 
-    /**
-     * Normalized text replaces decorative separators with spaces so patterns like
-     * "AR|NETFLIX|MOVIES" or "US: HBO-MAX" match cleanly on word boundaries.
-     */
     fun normalizeForMatch(raw: String): String =
         raw.replace(Regex("""[|:\-_/()\[\],.;]+"""), " ")
             .replace(Regex("""\s{2,}"""), " ")
@@ -120,10 +116,6 @@ object IptvProviderCatalog {
     fun findSpec(providerId: String): StreamingProviderSpec? =
         specsById[providerId.trim().lowercase()]
 
-    /**
-     * Returns true ONLY when the item's IPTV category name or item title reliably matches
-     * the requested canonical provider. Does NOT scan long plot descriptions.
-     */
     fun matchesProvider(
         providerId: String,
         itemName: String,
@@ -149,10 +141,6 @@ object IptvProviderCatalog {
         return false
     }
 
-    /**
-     * Detects deduplicated streaming platforms strictly from the user's IPTV subscription.
-     * Preserves canonical order (specs order) and guarantees each platform ID appears at most once.
-     */
     fun detectProviders(
         channels: List<IptvMediaHint>,
         movies: List<IptvMediaHint>,
@@ -162,7 +150,6 @@ object IptvProviderCatalog {
         val movieCounts = HashMap<String, Int>()
         val seriesCounts = HashMap<String, Int>()
 
-        // Cache category-name -> matched provider IDs so thousands of items in one category match in O(1)
         val catCache = HashMap<String, List<String>>()
         fun matchedIdsFor(itemName: String, categoryName: String): List<String> {
             val normCat = normalizeForMatch(categoryName)
