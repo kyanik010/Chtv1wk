@@ -83,8 +83,6 @@ import java.util.Locale
 import dev.novastream.core.model.VodMovie
 import dev.novastream.core.model.VodSeries
 import dev.novastream.data.accounts.AccountRepository
-import android.content.Intent
-import android.net.Uri
 import dev.novastream.core.common.AppResult
 import dev.novastream.core.model.WatchState
 import dev.novastream.data.metadata.EnrichedMediaDetails
@@ -294,14 +292,29 @@ fun MovieDetailScreen(
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
+    val watchStates by profileRepository.watchStates.collectAsState(initial = emptyList())
     var movie by remember { mutableStateOf<VodMovie?>(null) }
+    var enriched by remember { mutableStateOf<EnrichedMediaDetails?>(null) }
     var showExternalPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(serverId, movieId) { movie = accountRepository.getMovie(serverId, movieId) }
+    LaunchedEffect(serverId, movieId) {
+        val loaded = accountRepository.getMovie(serverId, movieId)
+        movie = loaded
+        if (loaded != null && metadataRepository != null) {
+            val lang = if (prefs.language.tag == "ar") "ar-SA" else "en-US"
+            val res = metadataRepository.fetchEnrichedDetails(loaded.name, isSeries = false, knownTmdbId = loaded.tmdbId, year = loaded.year, languageTag = lang)
+            if (res is AppResult.Success) enriched = res.data
+        }
+    }
     val m = movie ?: return
 
     val itemKey = "movie_${m.serverId}_${m.id}"
+    val profileId = prefs.activeProfileId ?: "default_profile"
     val isFav = favorites.any { it.itemKey == itemKey }
+    val isWatched = watchStates.any { it.itemKey == itemKey && it.isCompleted }
+    val displayBackdrop = enriched?.backdropUrl ?: m.backdropUrl ?: m.posterUrl
+    val displayOverview = enriched?.overview?.takeIf { it.isNotBlank() } ?: m.overview
+    val resolvedTmdbId = enriched?.tmdbId ?: m.tmdbId
     val isImmersive = prefs.mediaDetailsStyle == MediaDetailsStylePreference.IMMERSIVE
 
     Box(modifier = Modifier.fillMaxSize()) {
