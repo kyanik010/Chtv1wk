@@ -18,5 +18,6 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:datastore"))
     implementation(project(":core:network"))
+    implementation(libs.room.ktx)
     implementation(libs.kotlinx.coroutines.core)
 }

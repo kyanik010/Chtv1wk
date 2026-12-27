@@ -78,7 +78,8 @@ fun LiveScreen(
     val scope = rememberCoroutineScope()
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val rawCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
+    val liveCategoriesFlow = remember { accountRepository.observeCategories(CategoryMediaType.LIVE) }
+    val rawCategories by liveCategoriesFlow.collectAsState(initial = emptyList())
     val categories = remember(rawCategories, prefs.hiddenCategoryIds, prefs.liveCategoriesSortOrder) {
         val visible = rawCategories.filter { cat -> "live_${cat.serverId}_${cat.id}" !in prefs.hiddenCategoryIds }
         when (prefs.liveCategoriesSortOrder) {
@@ -99,7 +100,7 @@ fun LiveScreen(
     val rawChannels by rawChannelsFlow.collectAsState(initial = emptyList())
     val favKeys = remember(favorites) { favorites.filter { it.itemType == MediaItemType.LIVE }.map { it.itemKey }.toSet() }
     val channels = remember(rawChannels, onlyFavorites, favKeys, prefs.hiddenCategoryIds, prefs.liveChannelsSortOrder) {
-        val visible = rawChannels.filter { ch -> "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds }
+        val visible = if (prefs.hiddenCategoryIds.isEmpty()) rawChannels else rawChannels.filter { ch -> "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds }
         val filtered = if (onlyFavorites) visible.filter { "live_${it.serverId}_${it.id}" in favKeys } else visible
         when (prefs.liveChannelsSortOrder) {
             MediaSortOrder.ALPHABETICAL -> filtered.sortedBy { it.name.lowercase() }

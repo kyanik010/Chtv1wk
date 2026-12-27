@@ -201,7 +201,7 @@ private fun ChillioAppShell(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination = backStackEntry?.destination
-    val activeProfile = profiles.firstOrNull { it.id == prefs.activeProfileId } ?: profiles.firstOrNull()
+    val activeProfile = remember(profiles, prefs.activeProfileId) { profiles.firstOrNull { it.id == prefs.activeProfileId } ?: profiles.firstOrNull() }
 
     val hideTopBar = destination?.let { d ->
         d.hasRoute<Route.Onboarding>() ||
@@ -221,36 +221,40 @@ private fun ChillioAppShell(
     val searchActive = destination?.hasRoute<Route.Search>() == true
     val settingsActive = destination?.hasRoute<Route.Settings>() == true
 
-    val navigateToPlayer: (PlaybackRequest) -> Unit = { req ->
-        navController.navigate(
-            Route.Player(
-                itemKey = req.itemKey,
-                itemTypeName = req.itemType.name,
-                title = req.title,
-                url = req.url,
-                subtitle = req.subtitle,
-                posterUrl = req.posterUrl,
-                startPositionMs = req.startPositionMs,
-                isLive = req.isLive,
-                userAgent = req.userAgent,
-                serverId = req.serverId,
-                seriesId = req.seriesId,
-                currentEpisodeId = req.currentEpisodeId,
-            ),
-        )
+    val navigateToPlayer: (PlaybackRequest) -> Unit = remember(navController) {
+        { req ->
+            navController.navigate(
+                Route.Player(
+                    itemKey = req.itemKey,
+                    itemTypeName = req.itemType.name,
+                    title = req.title,
+                    url = req.url,
+                    subtitle = req.subtitle,
+                    posterUrl = req.posterUrl,
+                    startPositionMs = req.startPositionMs,
+                    isLive = req.isLive,
+                    userAgent = req.userAgent,
+                    serverId = req.serverId,
+                    seriesId = req.seriesId,
+                    currentEpisodeId = req.currentEpisodeId,
+                ),
+            )
+        }
     }
 
-    val navigateTopTab: (HomeTabId) -> Unit = { tab ->
-        val target: Route = when (tab) {
-            HomeTabId.LIVE -> Route.Live
-            HomeTabId.MOVIES -> Route.Movies
-            HomeTabId.SHOWS -> Route.Series
-            HomeTabId.TV_GUIDE -> Route.Epg
-        }
-        navController.navigate(target) {
-            popUpTo<Route.Home> { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+    val navigateTopTab: (HomeTabId) -> Unit = remember(navController) {
+        { tab ->
+            val target: Route = when (tab) {
+                HomeTabId.LIVE -> Route.Live
+                HomeTabId.MOVIES -> Route.Movies
+                HomeTabId.SHOWS -> Route.Series
+                HomeTabId.TV_GUIDE -> Route.Epg
+            }
+            navController.navigate(target) {
+                popUpTo<Route.Home> { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 

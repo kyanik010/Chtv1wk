@@ -51,15 +51,13 @@ import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.designsystem.adaptiveLandscapePadding
 import dev.novastream.core.model.EpgChannel
 import dev.novastream.core.common.EpgRelativeTimeFormatter
+import dev.novastream.core.common.Formatters
 import dev.novastream.core.model.EpgProgram
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
 import dev.novastream.data.accounts.AccountRepository
 import dev.novastream.data.epg.EpgRepository
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Restored Chillio TV Guide / EPG screen:
@@ -75,7 +73,14 @@ fun EpgScreen(
     val scope = rememberCoroutineScope()
     val extended = LocalChillioExtendedColors.current
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
-    val liveChannels by accountRepository.observeLiveChannels(null, hideAdult = true).collectAsState(initial = emptyList())
+    val liveChannelsFlow = remember { accountRepository.observeLiveChannels(null, hideAdult = true) }
+    val liveChannels by liveChannelsFlow.collectAsState(initial = emptyList())
+    val liveByEpgId = remember(liveChannels) {
+        liveChannels.mapNotNull { ch -> ch.epgChannelId?.takeIf { it.isNotBlank() }?.lowercase()?.let { it to ch } }.toMap()
+    }
+    val liveByNameLower = remember(liveChannels) {
+        liveChannels.associateBy { it.name.lowercase() }
+    }
 
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
@@ -83,11 +88,12 @@ fun EpgScreen(
     var programsMap by remember { mutableStateOf<Map<String, List<EpgProgram>>>(emptyMap()) }
     var selectedProgram by remember { mutableStateOf<Pair<EpgChannel, EpgProgram>?>(null) }
 
-    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    var guideNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
     suspend fun loadGrid() {
         loading = true
         val now = System.currentTimeMillis()
+        guideNowMs = now
         val (ch, map) = epgRepository.getGuideGrid(now - 3600_000L, now + 12 * 3600_000L)
         epgChannels = ch
         programsMap = map
@@ -128,9 +134,9 @@ fun EpgScreen(
 
         // Restored Chillio TVGuide Preview Card (selected program -> Play channel)
         selectedProgram?.let { (ch, prog) ->
-            val matchedLive = liveChannels.firstOrNull {
-                it.epgChannelId.equals(ch.channelId, ignoreCase = true) ||
-                    ch.displayNames.any { dn -> dn.equals(it.name, ignoreCase = true) }
+            val matchedLive = remember(ch, liveByEpgId, liveByNameLower) {
+                liveByEpgId[ch.channelId.lowercase()]
+                    ?: ch.displayNames.firstNotNullOfOrNull { dn -> liveByNameLower[dn.lowercase()] }
             }
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -145,7 +151,7 @@ fun EpgScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "${ch.displayNames.firstOrNull() ?: ch.channelId}  •  ${timeFmt.format(Date(prog.startEpochMs))} – ${timeFmt.format(Date(prog.endEpochMs))}  •  ${EpgRelativeTimeFormatter.formatEnglish(prog.startEpochMs, prog.endEpochMs, System.currentTimeMillis())}",
+                            text = "${ch.displayNames.firstOrNull() ?: ch.channelId}  •  ${Formatters.formatTimeEpochMs(prog.startEpochMs)} – ${Formatters.formatTimeEpochMs(prog.endEpochMs)}  •  ${EpgRelativeTimeFormatter.formatEnglish(prog.startEpochMs, prog.endEpochMs, guideNowMs)}",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -183,9 +189,9 @@ fun EpgScreen(
                     items(epgChannels, key = { it.uid }) { ch ->
                         val programs = programsMap[ch.uid].orEmpty()
                         val chName = ch.displayNames.firstOrNull() ?: ch.channelId
-                        val matchedLive = liveChannels.firstOrNull {
-                            it.epgChannelId.equals(ch.channelId, ignoreCase = true) ||
-                                ch.displayNames.any { dn -> dn.equals(it.name, ignoreCase = true) }
+                        val matchedLive = remember(ch, liveByEpgId, liveByNameLower) {
+                            liveByEpgId[ch.channelId.lowercase()]
+                                ?: ch.displayNames.firstNotNullOfOrNull { dn -> liveByNameLower[dn.lowercase()] }
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -213,7 +219,7 @@ fun EpgScreen(
                                 }
                             } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                                 items(programs, key = { "${ch.uid}_${it.id}" }) { prog ->
-                                    val isNow = System.currentTimeMillis() in prog.startEpochMs..prog.endEpochMs
+                                    val isNow = guideNowMs in prog.startEpochMs..prog.endEpochMs
                                     val isSel = selectedProgram?.second?.id == prog.id && selectedProgram?.first?.uid == ch.uid
                                     ChillioFocusCard(
                                         onClick = { selectedProgram = ch to prog },
@@ -228,7 +234,7 @@ fun EpgScreen(
                                     ) {
                                         Column(verticalArrangement = Arrangement.Center, modifier = Modifier.fillMaxSize()) {
                                             Text(
-                                                text = "${timeFmt.format(Date(prog.startEpochMs))} – ${timeFmt.format(Date(prog.endEpochMs))}",
+                                                text = remember(prog.startEpochMs, prog.endEpochMs) { "${Formatters.formatTimeEpochMs(prog.startEpochMs)} – ${Formatters.formatTimeEpochMs(prog.endEpochMs)}" },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = if (isNow) extended.ratingGold else extended.mutedText,
                                             )

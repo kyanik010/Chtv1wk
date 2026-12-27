@@ -11,12 +11,13 @@ object SafeLogger {
     private val secretParamRegex = Regex(
         pattern = "(?i)(password|pass|token|api_key|apikey|secret|auth|username|user)=[^&\\s]+",
     )
+    private val urlUserInfoRegex = Regex("://[^/@\\s]+:[^/@\\s]+@")
 
     fun redact(message: String): String {
         val scrubbed = secretParamRegex.replace(message) { match ->
             "${match.groupValues[1]}=***"
         }
-        return scrubbed.replace(Regex("://[^/@\\s]+:[^/@\\s]+@"), "://***:***@")
+        return urlUserInfoRegex.replace(scrubbed, "://***:***@")
     }
 
     fun d(tag: String, message: String) { Log.d(tag, redact(message)) }
@@ -30,6 +31,9 @@ object SafeLogger {
 
 object Formatters {
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+    private val bracketTagRegex = Regex("[\\[\\(].*?[\\]\\)]")
+    private val nonAlphaNumRegex = Regex("[^\\p{L}\\p{N}]+")
+    private val multiSpaceRegex = Regex("\\s+")
 
     fun formatDurationMs(durationMs: Long): String {
         val totalSeconds = durationMs.coerceAtLeast(0L) / 1000L
@@ -52,10 +56,10 @@ object Formatters {
         SafeLogger.redact(rawUrl)
     }
 
-    fun normalizeTitle(input: String): String = input
-        .lowercase(Locale.ROOT)
-        .replace(Regex("[\\[\\(].*?[\\]\\)]"), " ")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-        .trim()
-        .replace(Regex("\\s+"), " ")
+    fun normalizeTitle(input: String): String {
+        val lower = input.lowercase(Locale.ROOT)
+        val noBrackets = bracketTagRegex.replace(lower, " ")
+        val alphaNum = nonAlphaNumRegex.replace(noBrackets, " ").trim()
+        return multiSpaceRegex.replace(alphaNum, " ")
+    }
 }

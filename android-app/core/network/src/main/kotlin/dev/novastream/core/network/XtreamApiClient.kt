@@ -1,8 +1,11 @@
 package dev.novastream.core.network
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import java.io.BufferedInputStream
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -75,9 +78,20 @@ class XtreamApiClient(private val client: OkHttpClient, private val json: Json =
         }
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private inline fun <reified T> fetchList(url: String, userAgent: String?): List<T> =
         HttpClientFactory.streamGet(client, url, userAgent) { stream ->
-            val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            if (body.isBlank() || body.trim() == "null") emptyList() else json.decodeFromString<List<T>>(body)
+            val buffered = BufferedInputStream(stream, 64 * 1024)
+            buffered.mark(1024)
+            var b = buffered.read()
+            while (b != -1 && (b == ' '.code || b == '\t'.code || b == '\r'.code || b == '\n'.code)) {
+                b = buffered.read()
+            }
+            if (b == -1 || b != '['.code) {
+                emptyList()
+            } else {
+                buffered.reset()
+                json.decodeFromStream<List<T>>(buffered)
+            }
         }
 }

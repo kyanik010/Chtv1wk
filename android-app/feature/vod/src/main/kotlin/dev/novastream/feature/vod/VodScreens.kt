@@ -100,7 +100,8 @@ fun MoviesScreen(
     onOpenMovieDetail: (Long, String) -> Unit,
 ) {
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val rawCategories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
+    val movieCatsFlow = remember { accountRepository.observeCategories(CategoryMediaType.MOVIE) }
+    val rawCategories by movieCatsFlow.collectAsState(initial = emptyList())
     val categories = remember(rawCategories, prefs.hiddenCategoryIds) { rawCategories.filter { "movie_${it.serverId}_${it.id}" !in prefs.hiddenCategoryIds } }
     var selectedCat by rememberSaveable { mutableStateOf<String?>(null) }
     var sortName by rememberSaveable { mutableStateOf(prefs.defaultSortOrder.name) }
@@ -108,7 +109,7 @@ fun MoviesScreen(
     val sort = remember(sortName) { runCatching { MediaSortOrder.valueOf(sortName) }.getOrDefault(MediaSortOrder.PROVIDER) }
     val moviesFlow = remember(selectedCat) { accountRepository.observeMovies(categoryId = selectedCat) }
     val rawMovies by moviesFlow.collectAsState(initial = emptyList())
-    val allMovies = remember(rawMovies, prefs.hiddenCategoryIds) { rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
+    val allMovies = remember(rawMovies, prefs.hiddenCategoryIds) { if (prefs.hiddenCategoryIds.isEmpty()) rawMovies else rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     val gridState = rememberLazyGridState()
     val categoryRowState = rememberLazyListState()
 
@@ -125,7 +126,7 @@ fun MoviesScreen(
     Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ChillioSectionHeader(stringResource(DsR.string.vod_movies_title), iconRes = DsR.drawable.ic_play_fill)
         VodFilterBar(
-            categories = categories.map { Triple("${it.serverId}_${it.id}", it.id, it.name) },
+            categories = remember(categories) { categories.map { Triple("${it.serverId}_${it.id}", it.id, it.name) } },
             selectedCat = selectedCat,
             onSelectCat = { selectedCat = it },
             sort = sort,
@@ -169,7 +170,8 @@ fun SeriesScreen(
     onOpenSeriesDetail: (Long, String) -> Unit,
 ) {
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val rawCategories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
+    val seriesCatsFlow = remember { accountRepository.observeCategories(CategoryMediaType.SERIES) }
+    val rawCategories by seriesCatsFlow.collectAsState(initial = emptyList())
     val categories = remember(rawCategories, prefs.hiddenCategoryIds) { rawCategories.filter { "series_${it.serverId}_${it.id}" !in prefs.hiddenCategoryIds } }
     var selectedCat by rememberSaveable { mutableStateOf<String?>(null) }
     var sortName by rememberSaveable { mutableStateOf(prefs.defaultSortOrder.name) }
@@ -177,7 +179,7 @@ fun SeriesScreen(
     val sort = remember(sortName) { runCatching { MediaSortOrder.valueOf(sortName) }.getOrDefault(MediaSortOrder.PROVIDER) }
     val seriesFlow = remember(selectedCat) { accountRepository.observeSeries(categoryId = selectedCat) }
     val rawSeries by seriesFlow.collectAsState(initial = emptyList())
-    val allSeries = remember(rawSeries, prefs.hiddenCategoryIds) { rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
+    val allSeries = remember(rawSeries, prefs.hiddenCategoryIds) { if (prefs.hiddenCategoryIds.isEmpty()) rawSeries else rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     val gridState = rememberLazyGridState()
     val categoryRowState = rememberLazyListState()
 
@@ -194,7 +196,7 @@ fun SeriesScreen(
     Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ChillioSectionHeader(stringResource(DsR.string.vod_series_title), iconRes = DsR.drawable.ic_television_bold)
         VodFilterBar(
-            categories = categories.map { Triple("${it.serverId}_${it.id}", it.id, it.name) },
+            categories = remember(categories) { categories.map { Triple("${it.serverId}_${it.id}", it.id, it.name) } },
             selectedCat = selectedCat,
             onSelectCat = { selectedCat = it },
             sort = sort,
@@ -358,7 +360,7 @@ fun MovieDetailScreen(
             )
             Box(
                 modifier = Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(listOf(extended.baseBackground.copy(alpha = 0.96f), extended.baseBackground.copy(alpha = 0.78f), extended.baseBackground.copy(alpha = 0.4f))),
+                    remember(extended.baseBackground) { Brush.horizontalGradient(listOf(extended.baseBackground.copy(alpha = 0.96f), extended.baseBackground.copy(alpha = 0.78f), extended.baseBackground.copy(alpha = 0.4f))) },
                 ),
             )
         }
@@ -499,7 +501,8 @@ fun SeriesDetailScreen(
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
-    val episodes by accountRepository.observeSeriesEpisodes(serverId, seriesId).collectAsState(initial = emptyList())
+    val episodesFlow = remember(serverId, seriesId) { accountRepository.observeSeriesEpisodes(serverId, seriesId) }
+    val episodes by episodesFlow.collectAsState(initial = emptyList())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
     var series by remember { mutableStateOf<VodSeries?>(null) }
     var selectedSeason by remember { mutableIntStateOf(1) }

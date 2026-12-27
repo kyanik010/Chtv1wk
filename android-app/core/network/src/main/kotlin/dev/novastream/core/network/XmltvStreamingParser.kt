@@ -60,10 +60,16 @@ object XmltvStreamingParser {
 
     fun parseXmltvDateEpochMs(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null
-        val parts = raw.trim().split(Regex("\\s+"), limit = 2)
-        val dtPart = parts[0].padEnd(14, '0').take(14)
-        val offset = if (parts.size > 1) {
-            val z = parts[1].uppercase()
+        val trimmed = raw.trim()
+        var wsIdx = -1
+        for (i in trimmed.indices) {
+            if (trimmed[i].isWhitespace()) { wsIdx = i; break }
+        }
+        val dateToken = if (wsIdx >= 0) trimmed.substring(0, wsIdx) else trimmed
+        val tzToken = if (wsIdx >= 0) trimmed.substring(wsIdx + 1).trim() else ""
+        val dtPart = if (dateToken.length >= 14) dateToken.substring(0, 14) else dateToken.padEnd(14, '0')
+        val offset = if (tzToken.isNotEmpty()) {
+            val z = tzToken.uppercase()
             if (z == "Z" || z == "UTC" || z == "GMT") ZoneOffset.UTC
             else runCatching { ZoneOffset.of(z) }.getOrDefault(ZoneOffset.UTC)
         } else ZoneOffset.UTC
@@ -74,10 +80,13 @@ object XmltvStreamingParser {
 }
 
 object EpgChannelMatcher {
-    fun normalize(name: String): String = Formatters.normalizeTitle(name)
-        .replace(Regex("\\b(hd|fhd|uhd|4k|sd|hevc|raw|tv)\\b"), "")
-        .trim()
-        .replace(Regex("\\s+"), " ")
+    private val noiseTokensRegex = Regex("\\b(hd|fhd|uhd|4k|sd|hevc|raw|tv)\\b")
+    private val multiSpaceRegex = Regex("\\s+")
+
+    fun normalize(name: String): String {
+        val cleaned = noiseTokensRegex.replace(Formatters.normalizeTitle(name), "").trim()
+        return multiSpaceRegex.replace(cleaned, " ")
+    }
 
     fun matchChannelId(streamEpgId: String?, streamName: String, availableById: Set<String>, availableByNormalizedName: Map<String, String>): String? {
         if (!streamEpgId.isNullOrBlank() && streamEpgId in availableById) return streamEpgId

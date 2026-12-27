@@ -32,6 +32,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import dev.novastream.core.common.DetectedStreamingProvider
+import dev.novastream.core.common.IptvMediaHint
+import dev.novastream.core.common.IptvProviderCatalog
+import dev.novastream.core.model.CategoryMediaType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,16 +101,51 @@ fun HomeScreen(
     val extended = LocalChillioExtendedColors.current
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
-    val rawChannels by accountRepository.observeLiveChannels(null, prefs.hideAdultContent).collectAsState(initial = emptyList())
-    val rawMovies by accountRepository.observeMovies().collectAsState(initial = emptyList())
-    val rawSeries by accountRepository.observeSeries().collectAsState(initial = emptyList())
-    val channels = remember(rawChannels, prefs.hiddenCategoryIds) { rawChannels.filter { "live_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
-    val movies = remember(rawMovies, prefs.hiddenCategoryIds) { rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
-    val series = remember(rawSeries, prefs.hiddenCategoryIds) { rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
-    val detectedProvidersFlow = remember(prefs.hideAdultContent) {
-        accountRepository.observeDetectedProviders(prefs.hideAdultContent)
+    val liveCatsFlow = remember { accountRepository.observeCategories(CategoryMediaType.LIVE) }
+    val movieCatsFlow = remember { accountRepository.observeCategories(CategoryMediaType.MOVIE) }
+    val seriesCatsFlow = remember { accountRepository.observeCategories(CategoryMediaType.SERIES) }
+    val rawChannelsFlow = remember(prefs.hideAdultContent) { accountRepository.observeLiveChannels(null, prefs.hideAdultContent) }
+    val rawMoviesFlow = remember { accountRepository.observeMovies() }
+    val rawSeriesFlow = remember { accountRepository.observeSeries() }
+
+    val liveCats by liveCatsFlow.collectAsState(initial = emptyList())
+    val movieCats by movieCatsFlow.collectAsState(initial = emptyList())
+    val seriesCats by seriesCatsFlow.collectAsState(initial = emptyList())
+    val rawChannels by rawChannelsFlow.collectAsState(initial = emptyList())
+    val rawMovies by rawMoviesFlow.collectAsState(initial = emptyList())
+    val rawSeries by rawSeriesFlow.collectAsState(initial = emptyList())
+
+    val channels = remember(rawChannels, prefs.hiddenCategoryIds) {
+        if (prefs.hiddenCategoryIds.isEmpty()) rawChannels
+        else rawChannels.filter { "live_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds }
     }
-    val detectedProviders by detectedProvidersFlow.collectAsState(initial = emptyList())
+    val movies = remember(rawMovies, prefs.hiddenCategoryIds) {
+        if (prefs.hiddenCategoryIds.isEmpty()) rawMovies
+        else rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds }
+    }
+    val series = remember(rawSeries, prefs.hiddenCategoryIds) {
+        if (prefs.hiddenCategoryIds.isEmpty()) rawSeries
+        else rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds }
+    }
+    val detectedProviders by produceState<List<DetectedStreamingProvider>>(
+        initialValue = emptyList(),
+        rawChannels, rawMovies, rawSeries, liveCats, movieCats, seriesCats,
+    ) {
+        value = if (rawChannels.isEmpty() && rawMovies.isEmpty() && rawSeries.isEmpty()) {
+            emptyList()
+        } else {
+            withContext(Dispatchers.Default) {
+                val liveCatNames = liveCats.associate { (it.serverId to it.id) to it.name }
+                val movieCatNames = movieCats.associate { (it.serverId to it.id) to it.name }
+                val seriesCatNames = seriesCats.associate { (it.serverId to it.id) to it.name }
+                IptvProviderCatalog.detectProviders(
+                    channels = rawChannels.map { IptvMediaHint(it.serverId, it.id, it.name, liveCatNames[it.serverId to it.categoryId].orEmpty()) },
+                    movies = rawMovies.map { IptvMediaHint(it.serverId, it.id, it.name, movieCatNames[it.serverId to it.categoryId].orEmpty()) },
+                    series = rawSeries.map { IptvMediaHint(it.serverId, it.id, it.name, seriesCatNames[it.serverId to it.categoryId].orEmpty()) },
+                )
+            }
+        }
+    }
     val providerBrands = remember(detectedProviders) {
         val byId = ChillioDefaultProviders.associateBy { it.id }
         detectedProviders.mapNotNull { det -> byId[det.id] }.distinctBy { it.id }
@@ -115,7 +157,7 @@ fun HomeScreen(
     val watchStates by profileRepository.watchStates.collectAsState(initial = emptyList())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
 
-    val continueItems = watchStates.filter { !it.isCompleted && it.positionMs > 5_000L }.take(12)
+    val continueItems = remember(watchStates) { watchStates.filter { !it.isCompleted && it.positionMs > 5_000L }.take(12) }
     var resumePrompt by remember { mutableStateOf<WatchState?>(null) }
 
     if (accounts.isEmpty() && channels.isEmpty() && movies.isEmpty() && series.isEmpty()) {
@@ -154,7 +196,14 @@ fun HomeScreen(
         return
     }
 
-    val featuredMovie = movies.firstOrNull { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
+    val featuredMovie = remember(movies) { movies.firstOrNull { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() } }
+    val favoritesPreview = remember(favorites) { favorites.take(16) }
+    val liveHighlights = remember(channels) { channels.take(16) }
+    val moviesPreview = remember(movies) { movies.take(18) }
+    val seriesPreview = remember(series) { series.take(18) }
+    val heroGradient = remember(extended.baseBackground) {
+        Brush.horizontalGradient(listOf(extended.baseBackground.copy(alpha = 0.94f), extended.baseBackground.copy(alpha = 0.52f), Color.Transparent))
+    }
 
     LazyColumn(
         state = homeListState,
@@ -195,13 +244,7 @@ fun HomeScreen(
                     )
                     Box(
                         modifier = Modifier.fillMaxSize().background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    extended.baseBackground.copy(alpha = 0.94f),
-                                    extended.baseBackground.copy(alpha = 0.52f),
-                                    Color.Transparent,
-                                ),
-                            ),
+                            heroGradient,
                         ),
                     )
                     Column(
@@ -316,7 +359,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChillioSectionHeader(stringResource(DsR.string.home_favorites), iconRes = DsR.drawable.ic_heart_fill)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(favorites.take(16), key = { "${it.profileId}_${it.itemKey}" }) { fav ->
+                        items(favoritesPreview, key = { "${it.profileId}_${it.itemKey}" }) { fav ->
                             ChillioFocusCard(
                                 onClick = {
                                     fav.playbackUrl?.let { url ->
@@ -349,7 +392,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChillioSectionHeader(stringResource(DsR.string.home_live_highlights), iconRes = DsR.drawable.ic_broadcast_bold, actionLabel = stringResource(DsR.string.nav_live), onAction = onOpenLive)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(channels.take(16), key = { "${it.serverId}_${it.id}" }) { ch ->
+                        items(liveHighlights, key = { "${it.serverId}_${it.id}" }) { ch ->
                             ChillioFocusCard(
                                 onClick = { onPlay(PlaybackRequest("live_${ch.serverId}_${ch.id}", MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId)) },
                                 contentPadding = 8.dp,
@@ -383,7 +426,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChillioSectionHeader(stringResource(DsR.string.home_movies_recent), iconRes = DsR.drawable.ic_play_fill, actionLabel = stringResource(DsR.string.nav_movies), onAction = onOpenMovies)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(movies.take(18), key = { "${it.serverId}_${it.id}" }) { m ->
+                        items(moviesPreview, key = { "${it.serverId}_${it.id}" }) { m ->
                             ChillioFocusCard(onClick = { onOpenMovieDetail(m.serverId, m.id) }, contentPadding = 6.dp, modifier = Modifier.width(136.dp)) {
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))) {
@@ -413,7 +456,7 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ChillioSectionHeader(stringResource(DsR.string.home_series_recent), iconRes = DsR.drawable.ic_television_bold, actionLabel = stringResource(DsR.string.nav_series), onAction = onOpenSeries)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(series.take(18), key = { "${it.serverId}_${it.id}" }) { sr ->
+                        items(seriesPreview, key = { "${it.serverId}_${it.id}" }) { sr ->
                             ChillioFocusCard(onClick = { onOpenSeriesDetail(sr.serverId, sr.id) }, contentPadding = 6.dp, modifier = Modifier.width(136.dp)) {
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))) {

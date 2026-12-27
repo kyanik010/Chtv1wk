@@ -12,7 +12,10 @@ import dev.novastream.core.model.CustomFolder
 import dev.novastream.core.model.FavoriteItem
 import dev.novastream.core.model.Profile
 import dev.novastream.core.model.WatchState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -44,14 +47,23 @@ class LocalPreferencesStore(private val context: Context) {
     suspend fun updateCustomFolders(transform: (List<CustomFolder>) -> List<CustomFolder>) = updateKey(keyFolders, emptyList(), transform)
 
     private inline fun <reified T> decodeFlow(key: Preferences.Key<String>, default: T): Flow<T> =
-        context.appDataStore.data.map { prefs ->
-            prefs[key]?.let { raw -> runCatching { json.decodeFromString<T>(raw) }.getOrNull() } ?: default
-        }
+        context.appDataStore.data
+            .map { prefs -> prefs[key] }
+            .distinctUntilChanged()
+            .map { raw ->
+                if (raw == null) default
+                else runCatching { json.decodeFromString<T>(raw) }.getOrNull() ?: default
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
 
     private suspend inline fun <reified T> updateKey(key: Preferences.Key<String>, default: T, crossinline transform: (T) -> T) {
         context.appDataStore.edit { prefs ->
             val current = prefs[key]?.let { raw -> runCatching { json.decodeFromString<T>(raw) }.getOrNull() } ?: default
-            prefs[key] = json.encodeToString(transform(current))
+            val updated = transform(current)
+            if (updated != current) {
+                prefs[key] = json.encodeToString(updated)
+            }
         }
     }
 }

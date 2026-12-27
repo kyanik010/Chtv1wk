@@ -122,9 +122,12 @@ fun SettingsScreen(
     val accounts by accountRepository.accounts.collectAsState(initial = emptyList())
     val epgSources by epgRepository.sources.collectAsState(initial = emptyList())
     val folders by profileRepository.customFolders.collectAsState(initial = emptyList())
-    val liveCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
-    val movieCategories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
-    val seriesCategories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
+    val liveCategoriesFlow = remember { accountRepository.observeCategories(CategoryMediaType.LIVE) }
+    val liveCategories by liveCategoriesFlow.collectAsState(initial = emptyList())
+    val movieCategoriesFlow = remember { accountRepository.observeCategories(CategoryMediaType.MOVIE) }
+    val movieCategories by movieCategoriesFlow.collectAsState(initial = emptyList())
+    val seriesCategoriesFlow = remember { accountRepository.observeCategories(CategoryMediaType.SERIES) }
+    val seriesCategories by seriesCategoriesFlow.collectAsState(initial = emptyList())
 
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var newFolderName by remember { mutableStateOf("") }

@@ -2,6 +2,7 @@ package dev.novastream.iptv
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import dev.novastream.core.common.AppDispatchers
 import dev.novastream.core.database.epg.EpgDatabase
 import dev.novastream.core.database.media.MediaContentDatabase
@@ -26,6 +27,7 @@ class AppContainer(context: Context) {
         MediaContentDatabase::class.java,
         MediaContentDatabase.DB_NAME,
     )
+        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .fallbackToDestructiveMigration(dropAllTables = false)
         .build()
 
@@ -34,6 +36,7 @@ class AppContainer(context: Context) {
         EpgDatabase::class.java,
         EpgDatabase.DB_NAME,
     )
+        .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .fallbackToDestructiveMigration(dropAllTables = false)
         .build()
 

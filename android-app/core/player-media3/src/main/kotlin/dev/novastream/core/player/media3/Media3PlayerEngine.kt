@@ -123,47 +123,68 @@ class Media3PlayerEngine(
     private val progressTicker = object : Runnable {
         override fun run() {
             if (released) return
-            val bufferedAhead = (exoPlayer.bufferedPosition - exoPlayer.currentPosition).coerceAtLeast(0L)
+            val posMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            val durMs = exoPlayer.duration.takeIf { d -> d != C.TIME_UNSET } ?: 0L
+            val bufferedAhead = (exoPlayer.bufferedPosition - posMs).coerceAtLeast(0L)
             val vFormat = exoPlayer.videoFormat
             val aFormat = exoPlayer.audioFormat
+            val bitrateKbps = ((vFormat?.bitrate ?: 0) / 1000).coerceAtLeast(0)
+            val videoCodec = vFormat?.codecs.orEmpty()
+            val audioCodec = aFormat?.codecs.orEmpty()
             val dropped = exoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
             val fps = vFormat?.frameRate?.takeIf { it > 0f } ?: 0f
-            _state.update {
-                it.copy(
-                    positionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
-                    durationMs = exoPlayer.duration.takeIf { d -> d != C.TIME_UNSET } ?: 0L,
-                    stats = it.stats.copy(
-                        videoBitrateKbps = ((vFormat?.bitrate ?: 0) / 1000).coerceAtLeast(0),
-                        codecName = vFormat?.codecs.orEmpty(),
-                        audioCodecName = aFormat?.codecs.orEmpty(),
-                        videoFps = fps,
-                        droppedFrames = dropped,
-                        bufferHealthMs = bufferedAhead,
-                    ),
-                )
+            _state.update { prev ->
+                val prevStats = prev.stats
+                val statsChanged =
+                    prevStats.videoBitrateKbps != bitrateKbps ||
+                        prevStats.codecName != videoCodec ||
+                        prevStats.audioCodecName != audioCodec ||
+                        prevStats.videoFps != fps ||
+                        prevStats.droppedFrames != dropped ||
+                        prevStats.bufferHealthMs != bufferedAhead
+                if (prev.positionMs == posMs && prev.durationMs == durMs && !statsChanged) {
+                    prev
+                } else {
+                    prev.copy(
+                        positionMs = posMs,
+                        durationMs = durMs,
+                        stats = if (statsChanged) {
+                            prevStats.copy(
+                                videoBitrateKbps = bitrateKbps,
+                                codecName = videoCodec,
+                                audioCodecName = audioCodec,
+                                videoFps = fps,
+                                droppedFrames = dropped,
+                                bufferHealthMs = bufferedAhead,
+                            )
+                        } else prevStats,
+                    )
+                }
             }
-            handler.postDelayed(this, 500L)
+            val nextDelay = if (exoPlayer.isPlaying) 500L else 1_000L
+            handler.postDelayed(this, nextDelay)
         }
     }
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _state.update { it.copy(isPlaying = isPlaying) }
+            _state.update { prev -> if (prev.isPlaying == isPlaying) prev else prev.copy(isPlaying = isPlaying) }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            _state.update {
-                it.copy(
-                    isBuffering = playbackState == Player.STATE_BUFFERING,
-                    isEnded = playbackState == Player.STATE_ENDED,
-                )
+            val buffering = playbackState == Player.STATE_BUFFERING
+            val ended = playbackState == Player.STATE_ENDED
+            _state.update { prev ->
+                if (prev.isBuffering == buffering && prev.isEnded == ended) prev
+                else prev.copy(isBuffering = buffering, isEnded = ended)
             }
             if (playbackState == Player.STATE_READY) reconnectCount = 0
         }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
-            _state.update {
-                it.copy(stats = it.stats.copy(videoWidth = videoSize.width, videoHeight = videoSize.height))
+            _state.update { prev ->
+                if (prev.stats.videoWidth == videoSize.width && prev.stats.videoHeight == videoSize.height) prev
+                else prev.copy(stats = prev.stats.copy(videoWidth = videoSize.width, videoHeight = videoSize.height))
             }
         }
 

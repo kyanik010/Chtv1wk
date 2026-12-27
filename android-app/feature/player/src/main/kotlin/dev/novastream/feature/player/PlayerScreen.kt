@@ -124,6 +124,7 @@ import dev.novastream.core.model.SubtitleStyle
 import dev.novastream.core.model.VodEpisode
 import dev.novastream.core.model.WatchState
 import dev.novastream.core.player.api.ExternalPlayerLauncher
+import dev.novastream.core.player.api.PlaybackStats
 import dev.novastream.core.player.media3.Media3PlayerEngine
 import dev.novastream.data.accounts.AccountRepository
 import dev.novastream.data.epg.EpgRepository
@@ -132,7 +133,10 @@ import dev.novastream.data.metadata.MetadataRepository
 import dev.novastream.data.metadata.OnlineSubtitleResult
 import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.Locale
@@ -175,19 +179,27 @@ fun PlayerScreen(
     val openSubEmptyMsg = stringResource(DsR.string.player_opensubtitles_empty)
     val openSubLoadedMsg = stringResource(DsR.string.player_subtitle_loaded)
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
-    val liveCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
-    val rawLiveChannels by accountRepository.observeLiveChannels("ALL", prefs.hideAdultContent).collectAsState(initial = emptyList())
-    val liveChannels = remember(rawLiveChannels, prefs.hiddenCategoryIds) {
-        rawLiveChannels.filter { ch ->
-            "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds
-        }
-    }
     val activeProfileId = prefs.activeProfileId ?: "default_profile"
     val favoriteKeys = remember(favorites, activeProfileId) {
         favorites.filter { it.profileId == activeProfileId }.map { it.itemKey }.toSet()
     }
 
     var currentRequest by remember(request.itemKey, request.url) { mutableStateOf(request) }
+    var showGuideDrawer by remember { mutableStateOf(false) }
+    val needLiveCatalog = currentRequest.isLive || showGuideDrawer
+    val liveCategoriesFlow = remember(needLiveCatalog) {
+        if (needLiveCatalog) accountRepository.observeCategories(CategoryMediaType.LIVE) else flowOf(emptyList())
+    }
+    val rawLiveChannelsFlow = remember(needLiveCatalog, prefs.hideAdultContent) {
+        if (needLiveCatalog) accountRepository.observeLiveChannels("ALL", prefs.hideAdultContent) else flowOf(emptyList())
+    }
+    val liveCategories by liveCategoriesFlow.collectAsState(initial = emptyList())
+    val rawLiveChannels by rawLiveChannelsFlow.collectAsState(initial = emptyList())
+    val liveChannels = remember(rawLiveChannels, prefs.hiddenCategoryIds) {
+        if (prefs.hiddenCategoryIds.isEmpty()) rawLiveChannels
+        else rawLiveChannels.filter { ch -> "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds }
+    }
+
     val primaryEngine = remember {
         Media3PlayerEngine(
             context = context,
@@ -200,10 +212,28 @@ fun PlayerScreen(
     var secondaryChannel by remember { mutableStateOf<LiveChannel?>(null) }
     var multiViewQueue by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
 
-    val snapshot by primaryEngine.state.collectAsState()
+    // Split high-frequency progress/stats out of root PlayerScreen state to avoid 2x/sec full-screen recomposition!
+    val coreSnapshotFlow = remember(primaryEngine) {
+        primaryEngine.state
+            .map { it.copy(positionMs = 0L, durationMs = 0L, stats = PlaybackStats()) }
+            .distinctUntilChanged()
+    }
+    val progressFlow = remember(primaryEngine) {
+        primaryEngine.state
+            .map { it.positionMs to it.durationMs }
+            .distinctUntilChanged()
+    }
+    val statsFlow = remember(primaryEngine) {
+        primaryEngine.state
+            .map { it.stats }
+            .distinctUntilChanged()
+    }
+    val initialCoreSnapshot = remember(primaryEngine) {
+        primaryEngine.state.value.copy(positionMs = 0L, durationMs = 0L, stats = PlaybackStats())
+    }
+    val snapshot by coreSnapshotFlow.collectAsState(initial = initialCoreSnapshot)
     var showOsd by remember { mutableStateOf(true) }
     var osdInteractionTick by remember { mutableIntStateOf(0) }
-    var showGuideDrawer by remember { mutableStateOf(false) }
     var guideCategoryFilter by remember { mutableStateOf("ALL") }
     var nowNextMap by remember { mutableStateOf<Map<String, Pair<EpgProgram?, EpgProgram?>>>(emptyMap()) }
     var activeDialog by remember { mutableStateOf(PlayerDialog.NONE) }
@@ -234,23 +264,20 @@ fun PlayerScreen(
     }
     var nextEpisodeDismissedFor by remember { mutableStateOf<String?>(null) }
     var nextEpisodeCountdown by remember { mutableIntStateOf(0) }
-    val showNextEpisodeOverlay = remember(
-        currentRequest.isLive,
-        currentRequest.itemKey,
-        nextEpisode,
-        nextEpisodeDismissedFor,
-        snapshot.positionMs,
-        snapshot.durationMs,
-        snapshot.isEnded,
-    ) {
-        !currentRequest.isLive &&
-            nextEpisode != null &&
-            nextEpisodeDismissedFor != currentRequest.itemKey &&
-            (
-                snapshot.isEnded ||
-                    (snapshot.durationMs > 30_000L && snapshot.durationMs - snapshot.positionMs in 1L..25_000L)
-                )
+    val nearEndFlow = remember(primaryEngine, currentRequest.isLive, nextEpisode != null) {
+        if (currentRequest.isLive || nextEpisode == null) {
+            flowOf(false)
+        } else {
+            primaryEngine.state
+                .map { s -> s.durationMs > 30_000L && s.durationMs - s.positionMs in 1L..25_000L }
+                .distinctUntilChanged()
+        }
     }
+    val isNearEnd by nearEndFlow.collectAsState(initial = false)
+    val showNextEpisodeOverlay = !currentRequest.isLive &&
+        nextEpisode != null &&
+        nextEpisodeDismissedFor != currentRequest.itemKey &&
+        (snapshot.isEnded || isNearEnd)
 
     // Touch gesture feedback
     var gestureHudLabel by remember { mutableStateOf<String?>(null) }
@@ -305,7 +332,7 @@ fun PlayerScreen(
 
     fun playNextEpisode() {
         val next = nextEpisode ?: return
-        saveWatchProgress(snapshot.durationMs, snapshot.durationMs)
+        primaryEngine.state.value.durationMs.let { dur -> saveWatchProgress(dur, dur) }
         nextEpisodeDismissedFor = null
         currentRequest = PlaybackRequest(
             itemKey = "ep_${next.serverId}_${next.seriesId}_${next.id}",
@@ -492,10 +519,14 @@ fun PlayerScreen(
             showOsd = false
         }
     }
-    LaunchedEffect(snapshot.positionMs, snapshot.durationMs) {
-        if (!currentRequest.isLive && abs(snapshot.positionMs - lastSavedPos) >= 10_000L) {
-            lastSavedPos = snapshot.positionMs
-            saveWatchProgress(snapshot.positionMs, snapshot.durationMs)
+    LaunchedEffect(currentRequest.itemKey, currentRequest.isLive) {
+        if (!currentRequest.isLive) {
+            progressFlow.collect { (posMs, durMs) ->
+                if (abs(posMs - lastSavedPos) >= 10_000L) {
+                    lastSavedPos = posMs
+                    saveWatchProgress(posMs, durMs)
+                }
+            }
         }
     }
     LaunchedEffect(gestureHudLabel) {
@@ -806,52 +837,13 @@ fun PlayerScreen(
             }
         }
 
-        // Stats Overlay (real resolution, bitrate, video/audio codecs, FPS, dropped frames, buffer)
+        // Stats Overlay isolated in leaf composable (zero root recomposition on stats updates)
         if (showStats) {
-            Surface(
-                color = Color.Black.copy(alpha = 0.78f),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, LocalChillioExtendedColors.current.glassBorder),
+            PlayerStatsOverlay(
+                statsFlow = statsFlow,
+                engineTypeName = snapshot.engineType.name,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 74.dp, end = 20.dp),
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val st = snapshot.stats
-                    Text(
-                        "${st.videoWidth}x${st.videoHeight} · ${st.videoBitrateKbps} kbps",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (st.codecName.isNotBlank()) {
-                        Text("Video: ${st.codecName}", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (st.audioCodecName.isNotBlank()) {
-                        Text(
-                            "${stringResource(DsR.string.player_audio_codec)}: ${st.audioCodecName}",
-                            color = Color.White.copy(alpha = 0.82f),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    if (st.videoFps > 0f) {
-                        val fpsText = String.format(Locale.US, "%.2f", st.videoFps)
-                        Text(
-                            "${stringResource(DsR.string.player_video_fps)}: $fpsText",
-                            color = Color.White.copy(alpha = 0.82f),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    Text(
-                        "${stringResource(DsR.string.player_dropped_frames)}: ${st.droppedFrames}",
-                        color = Color.White.copy(alpha = 0.82f),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        "Buffer: ${st.bufferHealthMs / 1000L}s · ${snapshot.engineType.name}",
-                        color = Color.White.copy(alpha = 0.82f),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            }
+            )
         }
 
         // Next Episode Overlay + Auto-play Countdown
@@ -962,7 +954,7 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
+                        .background(remember { Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)) })
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1025,53 +1017,17 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))))
+                        .background(remember { Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.92f))) })
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (!currentRequest.isLive && snapshot.durationMs > 0L) {
-                        var seekbarFocused by remember { mutableStateOf(false) }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(Formatters.formatDurationMs(snapshot.positionMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                            Slider(
-                                value = (snapshot.positionMs.toFloat() / snapshot.durationMs.toFloat()).coerceIn(0f, 1f),
-                                onValueChange = { frac ->
-                                    primaryEngine.seekTo((frac * snapshot.durationMs).toLong())
-                                    osdInteractionTick++
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .onFocusChanged { seekbarFocused = it.isFocused }
-                                    .then(
-                                        if (seekbarFocused) {
-                                            Modifier.border(1.dp, LocalChillioExtendedColors.current.focusRing, RoundedCornerShape(8.dp))
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .onPreviewKeyEvent { ev ->
-                                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                        when (ev.key) {
-                                            Key.DirectionRight -> {
-                                                primaryEngine.seekBy(10_000L * seekDirectionSign)
-                                                osdInteractionTick++
-                                                true
-                                            }
-                                            Key.DirectionLeft -> {
-                                                primaryEngine.seekBy(-10_000L * seekDirectionSign)
-                                                osdInteractionTick++
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    },
-                            )
-                            Text(Formatters.formatDurationMs(snapshot.durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
-                        }
+                    if (!currentRequest.isLive) {
+                        PlayerSeekBarRow(
+                            progressFlow = progressFlow,
+                            primaryEngine = primaryEngine,
+                            seekDirectionSign = seekDirectionSign,
+                            onInteract = { osdInteractionTick++ },
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1840,5 +1796,113 @@ private fun PlayerChipAction(iconRes: Int, label: String, onClick: () -> Unit) {
                 maxLines = 1,
             )
         }
+    }
+}
+
+@Composable
+private fun PlayerStatsOverlay(
+    statsFlow: Flow<PlaybackStats>,
+    engineTypeName: String,
+    modifier: Modifier = Modifier,
+) {
+    val st by statsFlow.collectAsState(initial = PlaybackStats())
+    Surface(
+        color = Color.Black.copy(alpha = 0.78f),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, LocalChillioExtendedColors.current.glassBorder),
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "${st.videoWidth}x${st.videoHeight} · ${st.videoBitrateKbps} kbps",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (st.codecName.isNotBlank()) {
+                Text("Video: ${st.codecName}", color = Color.White.copy(alpha = 0.82f), style = MaterialTheme.typography.labelMedium)
+            }
+            if (st.audioCodecName.isNotBlank()) {
+                Text(
+                    "${stringResource(DsR.string.player_audio_codec)}: ${st.audioCodecName}",
+                    color = Color.White.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            if (st.videoFps > 0f) {
+                val fpsText = String.format(Locale.US, "%.2f", st.videoFps)
+                Text(
+                    "${stringResource(DsR.string.player_video_fps)}: $fpsText",
+                    color = Color.White.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            Text(
+                "${stringResource(DsR.string.player_dropped_frames)}: ${st.droppedFrames}",
+                color = Color.White.copy(alpha = 0.82f),
+                style = MaterialTheme.typography.labelMedium,
+            )
+            Text(
+                "Buffer: ${st.bufferHealthMs / 1000L}s · $engineTypeName",
+                color = Color.White.copy(alpha = 0.82f),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSeekBarRow(
+    progressFlow: Flow<Pair<Long, Long>>,
+    primaryEngine: Media3PlayerEngine,
+    seekDirectionSign: Long,
+    onInteract: () -> Unit,
+) {
+    val progress by progressFlow.collectAsState(initial = 0L to 0L)
+    val posMs = progress.first
+    val durMs = progress.second
+    if (durMs <= 0L) return
+    var seekbarFocused by remember { mutableStateOf(false) }
+    val focusRing = LocalChillioExtendedColors.current.focusRing
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(Formatters.formatDurationMs(posMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        Slider(
+            value = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f),
+            onValueChange = { frac ->
+                primaryEngine.seekTo((frac * durMs).toLong())
+                onInteract()
+            },
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { seekbarFocused = it.isFocused }
+                .then(
+                    if (seekbarFocused) {
+                        Modifier.border(1.dp, focusRing, RoundedCornerShape(8.dp))
+                    } else {
+                        Modifier
+                    },
+                )
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (ev.key) {
+                        Key.DirectionRight -> {
+                            primaryEngine.seekBy(10_000L * seekDirectionSign)
+                            onInteract()
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            primaryEngine.seekBy(-10_000L * seekDirectionSign)
+                            onInteract()
+                            true
+                        }
+                        else -> false
+                    }
+                },
+        )
+        Text(Formatters.formatDurationMs(durMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
     }
 }

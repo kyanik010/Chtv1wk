@@ -25,26 +25,31 @@ object M3uStreamingParser {
 
     fun parse(inputStream: InputStream, batchSize: Int = 500, onBatch: suspend (List<M3uEntry>) -> Unit = {}): M3uParseStats {
         val buffer = ArrayList<M3uEntry>(batchSize)
+        val scratchAttrs = HashMap<String, String>(8)
         var skipped = 0; var total = 0; var epgUrl: String? = null
         var pendingExtInf: String? = null; var pendingGroup: String? = null
-        BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8), 32 * 1024).use { reader ->
+        BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8), 64 * 1024).use { reader ->
             var line: String? = reader.readLine()
             while (line != null) {
                 val trimmed = line.trim()
                 when {
                     trimmed.isEmpty() -> Unit
-                    trimmed.startsWith("#EXTM3U", ignoreCase = true) -> {
-                        val attrs = parseAttrs(trimmed)
-                        epgUrl = attrs["url-tvg"] ?: attrs["x-tvg-url"]
+                    trimmed[0] == '#' -> when {
+                        trimmed.startsWith("#EXTINF:", ignoreCase = true) -> pendingExtInf = trimmed
+                        trimmed.startsWith("#EXTGRP:", ignoreCase = true) -> pendingGroup = trimmed.substringAfter(":").trim()
+                        trimmed.startsWith("#EXTM3U", ignoreCase = true) -> {
+                            parseAttrsInto(trimmed, scratchAttrs)
+                            epgUrl = scratchAttrs["url-tvg"] ?: scratchAttrs["x-tvg-url"]
+                        }
                     }
-                    trimmed.startsWith("#EXTINF:", ignoreCase = true) -> pendingExtInf = trimmed
-                    trimmed.startsWith("#EXTGRP:", ignoreCase = true) -> pendingGroup = trimmed.substringAfter(":").trim()
-                    trimmed.startsWith("#") -> Unit
                     isSupportedStreamUrl(trimmed) -> {
-                        val entry = buildEntry(pendingExtInf, pendingGroup, trimmed, total)
+                        val entry = buildEntry(pendingExtInf, pendingGroup, trimmed, total, scratchAttrs)
                         if (entry != null) {
                             buffer.add(entry); total++
-                            if (buffer.size >= batchSize) { kotlinx.coroutines.runBlocking { onBatch(buffer.toList()) }; buffer.clear() }
+                            if (buffer.size >= batchSize) {
+                                kotlinx.coroutines.runBlocking { onBatch(buffer) }
+                                buffer.clear()
+                            }
                         } else skipped++
                         pendingExtInf = null; pendingGroup = null
                     }
@@ -53,7 +58,10 @@ object M3uStreamingParser {
                 line = reader.readLine()
             }
         }
-        if (buffer.isNotEmpty()) { kotlinx.coroutines.runBlocking { onBatch(buffer.toList()) }; buffer.clear() }
+        if (buffer.isNotEmpty()) {
+            kotlinx.coroutines.runBlocking { onBatch(buffer) }
+            buffer.clear()
+        }
         return M3uParseStats(total, skipped, epgUrl)
     }
 
@@ -62,12 +70,19 @@ object M3uStreamingParser {
         return out to parse(inputStream, batchSize = 1000) { out.addAll(it) }
     }
 
-    private fun parseAttrs(header: String): Map<String, String> = HashMap<String, String>().apply {
-        attrRegex.findAll(header).forEach { put(it.groupValues[1].lowercase(), it.groupValues[2].trim()) }
+    private fun parseAttrsInto(header: String, target: HashMap<String, String>) {
+        target.clear()
+        var match = attrRegex.find(header)
+        while (match != null) {
+            val k = match.groupValues[1]
+            val lowerKey = if (k.any { it.isUpperCase() }) k.lowercase() else k
+            target[lowerKey] = match.groupValues[2].trim()
+            match = match.next()
+        }
     }
 
-    private fun buildEntry(extInf: String?, fallbackGroup: String?, url: String, index: Int): M3uEntry? {
-        val attrs = extInf?.let(::parseAttrs) ?: emptyMap()
+    private fun buildEntry(extInf: String?, fallbackGroup: String?, url: String, index: Int, attrs: HashMap<String, String>): M3uEntry? {
+        if (extInf != null) parseAttrsInto(extInf, attrs) else attrs.clear()
         val displayTitle = extInf?.substringAfterLast(",", "")?.trim().orEmpty()
         val tvgName = attrs["tvg-name"]?.takeIf { it.isNotBlank() }
         val finalName = displayTitle.ifBlank { tvgName ?: url.substringAfterLast("/").ifBlank { "Channel ${index + 1}" } }

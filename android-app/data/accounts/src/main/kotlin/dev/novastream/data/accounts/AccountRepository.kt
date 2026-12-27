@@ -32,7 +32,9 @@ import dev.novastream.core.network.WebDavClient
 import dev.novastream.core.network.XtreamApiClient
 import android.util.Base64
 import kotlinx.coroutines.flow.Flow
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -59,7 +61,7 @@ data class ProviderContentBundle(
 )
 
 class AccountRepository(
-    mediaDb: MediaContentDatabase,
+    private val mediaDb: MediaContentDatabase,
     private val prefsStore: LocalPreferencesStore,
     private val secretStore: EncryptedCredentialStore,
     private val okHttpClient: OkHttpClient,
@@ -75,6 +77,7 @@ class AccountRepository(
 
     fun observeCategories(type: CategoryMediaType): Flow<List<MediaCategory>> =
         dao.observeCategories(type.name)
+            .distinctUntilChanged()
             .map { list -> list.map { MediaCategory(it.id, it.serverId, it.name, it.displayOrder, type) } }
             .flowOn(dispatchers.io)
 
@@ -85,6 +88,7 @@ class AccountRepository(
             else -> dao.observeLiveStreamsByCategory(categoryId, hideAdult)
         }
         return src
+            .distinctUntilChanged()
             .map { list -> list.map { LiveChannel(it.streamId, it.serverId, it.name, it.categoryId, it.streamIcon, it.streamPlaybackUrl, it.streamEpgChannel, it.is4k, it.isAdult, it.catchupHoursAvailability, it.added, it.displayOrder) } }
             .flowOn(dispatchers.io)
     }
@@ -92,6 +96,7 @@ class AccountRepository(
     fun observeMovies(categoryId: String? = null, limit: Int = 3000): Flow<List<VodMovie>> {
         val src = if (categoryId.isNullOrBlank()) dao.observeVideos(limit) else dao.observeVideosByCategory(categoryId, limit)
         return src
+            .distinctUntilChanged()
             .map { list -> list.map { VodMovie(it.id, it.serverId, it.name, it.categoryId, it.streamExtension, it.playbackUrl, it.posterUrl, overview = it.overview, year = it.year, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, addedEpochMs = it.additionTimestamp) } }
             .flowOn(dispatchers.io)
     }
@@ -99,6 +104,7 @@ class AccountRepository(
     fun observeSeries(categoryId: String? = null, limit: Int = 3000): Flow<List<VodSeries>> {
         val src = if (categoryId.isNullOrBlank()) dao.observeSeries(limit) else dao.observeSeriesByCategory(categoryId, limit)
         return src
+            .distinctUntilChanged()
             .map { list -> list.map { VodSeries(it.id, it.serverId, it.name, it.categoryId, it.posterUrl, overview = it.overview, airYear = it.airYear, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, lastModifiedEpochMs = it.lastModified) } }
             .flowOn(dispatchers.io)
     }
@@ -281,31 +287,37 @@ class AccountRepository(
                     )
                     val liveCats = xtreamClient.getLiveCategories(account.serverUrl, creds.username, creds.password, account.userAgent)
                     val liveStreams = xtreamClient.getLiveStreams(account.serverUrl, creds.username, creds.password, account.userAgent)
-                    dao.clearCategories(serverId, CategoryMediaType.LIVE.name); dao.clearLiveStreams(serverId)
-                    dao.insertCategories(liveCats.mapIndexed { idx, c -> IptvCategoryEntity(c.categoryId, serverId, c.categoryName, idx, CategoryMediaType.LIVE.name) })
-                    liveStreams.chunked(500).forEach { batch ->
-                        dao.insertLiveStreams(batch.map { s ->
-                            IptvLiveStreamEntity(s.streamId.toString(), s.name, serverId, s.name.contains("XXX", true) || s.name.contains("18+", true), s.name.contains("4K", true) || s.name.contains("UHD", true), s.added?.toLongOrNull()?.times(1000L) ?: now, s.categoryId.orEmpty(), s.streamIcon, xtreamClient.buildLiveStreamUrl(account.serverUrl, creds.username, creds.password, s.streamId), s.epgChannelId, s.num, "${serverId}_${s.streamId}", if (s.tvArchive == 1) s.tvArchiveDuration * 24 else 0)
-                        })
+                    mediaDb.withTransaction {
+                        dao.clearCategories(serverId, CategoryMediaType.LIVE.name); dao.clearLiveStreams(serverId)
+                        dao.insertCategories(liveCats.mapIndexed { idx, c -> IptvCategoryEntity(c.categoryId, serverId, c.categoryName, idx, CategoryMediaType.LIVE.name) })
+                        liveStreams.chunked(500).forEach { batch ->
+                            dao.insertLiveStreams(batch.map { s ->
+                                IptvLiveStreamEntity(s.streamId.toString(), s.name, serverId, s.name.contains("XXX", true) || s.name.contains("18+", true), s.name.contains("4K", true) || s.name.contains("UHD", true), s.added?.toLongOrNull()?.times(1000L) ?: now, s.categoryId.orEmpty(), s.streamIcon, xtreamClient.buildLiveStreamUrl(account.serverUrl, creds.username, creds.password, s.streamId), s.epgChannelId, s.num, "${serverId}_${s.streamId}", if (s.tvArchive == 1) s.tvArchiveDuration * 24 else 0)
+                            })
+                        }
                     }
                     val vodCats = xtreamClient.getVodCategories(account.serverUrl, creds.username, creds.password, account.userAgent)
                     val vodStreams = xtreamClient.getVodStreams(account.serverUrl, creds.username, creds.password, account.userAgent)
-                    dao.clearCategories(serverId, CategoryMediaType.MOVIE.name); dao.clearVideos(serverId)
-                    dao.insertCategories(vodCats.mapIndexed { idx, c -> IptvCategoryEntity(c.categoryId, serverId, c.categoryName, idx, CategoryMediaType.MOVIE.name) })
-                    vodStreams.chunked(500).forEach { batch ->
-                        dao.insertVideos(batch.map { m ->
-                            val ext = m.containerExtension.orEmpty().ifBlank { "mp4" }
-                            IptvVideoEntity(m.streamId.toString(), serverId, m.name, m.categoryId.orEmpty(), ext, xtreamClient.buildMovieStreamUrl(account.serverUrl, creds.username, creds.password, m.streamId, ext), posterUrl = m.streamIcon, additionTimestamp = m.added?.toLongOrNull()?.times(1000L) ?: now, rating = m.rating?.toDoubleOrNull())
-                        })
+                    mediaDb.withTransaction {
+                        dao.clearCategories(serverId, CategoryMediaType.MOVIE.name); dao.clearVideos(serverId)
+                        dao.insertCategories(vodCats.mapIndexed { idx, c -> IptvCategoryEntity(c.categoryId, serverId, c.categoryName, idx, CategoryMediaType.MOVIE.name) })
+                        vodStreams.chunked(500).forEach { batch ->
+                            dao.insertVideos(batch.map { m ->
+                                val ext = m.containerExtension.orEmpty().ifBlank { "mp4" }
+                                IptvVideoEntity(m.streamId.toString(), serverId, m.name, m.categoryId.orEmpty(), ext, xtreamClient.buildMovieStreamUrl(account.serverUrl, creds.username, creds.password, m.streamId, ext), posterUrl = m.streamIcon, additionTimestamp = m.added?.toLongOrNull()?.times(1000L) ?: now, rating = m.rating?.toDoubleOrNull())
+                            })
+                        }
                     }
                     val seriesCats = xtreamClient.getSeriesCategories(account.serverUrl, creds.username, creds.password, account.userAgent)
                     val seriesList = xtreamClient.getSeries(account.serverUrl, creds.username, creds.password, account.userAgent)
-                    dao.clearCategories(serverId, CategoryMediaType.SERIES.name); dao.clearSeries(serverId)
-                    dao.insertCategories(seriesCats.mapIndexed { idx, c -> IptvCategoryEntity(c.categoryId, serverId, c.categoryName, idx, CategoryMediaType.SERIES.name) })
-                    seriesList.chunked(500).forEach { batch ->
-                        dao.insertSeries(batch.map { sr ->
-                            IptvSeriesEntity(sr.seriesId.toString(), serverId, sr.name, sr.categoryId.orEmpty(), posterUrl = sr.cover, lastModified = sr.lastModified?.toLongOrNull()?.times(1000L) ?: now, airYear = sr.releaseDate.orEmpty().take(4), overview = sr.plot.orEmpty(), genre = sr.genre.orEmpty(), rating = sr.rating?.toDoubleOrNull())
-                        })
+                    mediaDb.withTransaction {
+                        dao.clearCategories(serverId, CategoryMediaType.SERIES.name); dao.clearSeries(serverId)
+                        dao.insertCategories(seriesCats.mapIndexed { idx, c -> IptvCategoryEntity(c.categoryId, serverId, c.categoryName, idx, CategoryMediaType.SERIES.name) })
+                        seriesList.chunked(500).forEach { batch ->
+                            dao.insertSeries(batch.map { sr ->
+                                IptvSeriesEntity(sr.seriesId.toString(), serverId, sr.name, sr.categoryId.orEmpty(), posterUrl = sr.cover, lastModified = sr.lastModified?.toLongOrNull()?.times(1000L) ?: now, airYear = sr.releaseDate.orEmpty().take(4), overview = sr.plot.orEmpty(), genre = sr.genre.orEmpty(), rating = sr.rating?.toDoubleOrNull())
+                            })
+                        }
                     }
                     dao.upsertServerContent(ServerContentEntity(serverId, "ALL", now, 0L))
                 }
@@ -378,20 +390,25 @@ class AccountRepository(
         seenLiveGroups: LinkedHashMap<String, Int>,
         seenMovieGroups: LinkedHashMap<String, Int>,
     ) {
-        val liveEntries = batch.filter { it.entryType == dev.novastream.core.network.M3uEntryType.LIVE }
-        val movieEntries = batch.filter { it.entryType == dev.novastream.core.network.M3uEntryType.MOVIE }
-        if (liveEntries.isNotEmpty()) {
-            dao.insertLiveStreams(liveEntries.map { e ->
+        val liveEntities = ArrayList<IptvLiveStreamEntity>(batch.size)
+        val movieEntities = ArrayList<IptvVideoEntity>()
+        for (e in batch) {
+            if (e.entryType == dev.novastream.core.network.M3uEntryType.LIVE) {
                 seenLiveGroups.putIfAbsent(e.groupTitle, seenLiveGroups.size)
-                IptvLiveStreamEntity("m3u_${e.index}", e.name, serverId, e.isAdult, e.is4k, now, e.groupTitle, e.tvgLogo, e.url, e.tvgId, e.index, "${serverId}_m3u_${e.index}", e.catchupHours)
-            })
-        }
-        if (movieEntries.isNotEmpty()) {
-            dao.insertVideos(movieEntries.map { e ->
+                liveEntities.add(
+                    IptvLiveStreamEntity("m3u_${e.index}", e.name, serverId, e.isAdult, e.is4k, now, e.groupTitle, e.tvgLogo, e.url, e.tvgId, e.index, "${serverId}_m3u_${e.index}", e.catchupHours),
+                )
+            } else {
                 seenMovieGroups.putIfAbsent(e.groupTitle, seenMovieGroups.size)
                 val ext = e.url.substringBefore("?").substringAfterLast(".", "mp4").take(6).ifBlank { "mp4" }
-                IptvVideoEntity("m3u_mov_${e.index}", serverId, e.name, e.groupTitle, ext, e.url, posterUrl = e.tvgLogo, additionTimestamp = now)
-            })
+                movieEntities.add(
+                    IptvVideoEntity("m3u_mov_${e.index}", serverId, e.name, e.groupTitle, ext, e.url, posterUrl = e.tvgLogo, additionTimestamp = now),
+                )
+            }
+        }
+        mediaDb.withTransaction {
+            if (liveEntities.isNotEmpty()) dao.insertLiveStreams(liveEntities)
+            if (movieEntities.isNotEmpty()) dao.insertVideos(movieEntities)
         }
     }
 }

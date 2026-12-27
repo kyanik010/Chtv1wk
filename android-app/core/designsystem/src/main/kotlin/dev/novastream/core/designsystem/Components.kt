@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -87,18 +86,15 @@ fun Modifier.adaptiveLandscapePadding(): Modifier =
 @Composable
 fun ChillioBackground(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     val extended = LocalChillioExtendedColors.current
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                if (extended.gradientStart == extended.gradientEnd) {
-                    Brush.verticalGradient(listOf(extended.baseBackground, extended.baseBackground))
-                } else {
-                    Brush.verticalGradient(listOf(extended.gradientStart, extended.gradientEnd))
-                },
-            ),
-        content = content,
-    )
+    val bgModifier = if (extended.gradientStart == extended.gradientEnd) {
+        modifier.fillMaxSize().background(extended.baseBackground)
+    } else {
+        val brush = remember(extended.gradientStart, extended.gradientEnd) {
+            Brush.verticalGradient(listOf(extended.gradientStart, extended.gradientEnd))
+        }
+        modifier.fillMaxSize().background(brush)
+    }
+    Box(modifier = bgModifier, content = content)
 }
 
 @Composable
@@ -253,11 +249,13 @@ private fun ChillioTopBarTabPill(
     val extended = LocalChillioExtendedColors.current
     val isDpad = LocalDeviceProfile.current.effectiveInputMode == EffectiveInputMode.DPAD
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused && isDpad) 1.06f else 1f,
-        animationSpec = tween(120),
-        label = "tab_scale",
-    )
+    val scale = if (isDpad) {
+        animateFloatAsState(
+            targetValue = if (focused) 1.06f else 1f,
+            animationSpec = tween(120),
+            label = "tab_scale",
+        ).value
+    } else 1f
     val bg = when {
         focused -> Color.White
         selected -> Color.White.copy(alpha = 0.22f)
@@ -406,17 +404,13 @@ fun ChillioDrawerSplitView(
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalChillioExtendedColors.current
-    val animatedWidth by animateDpAsState(
-        targetValue = if (drawerOpen) drawerWidth else 0.dp,
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-        label = "drawer_split_width",
-    )
+    val drawerBg = remember(extended.cardElevated) { extended.cardElevated.copy(alpha = 0.85f) }
     Row(modifier = modifier.fillMaxSize()) {
-        if (animatedWidth > 1.dp) {
+        if (drawerOpen) {
             ChillioDrawerPanel(
-                drawerOpen = drawerOpen,
-                width = animatedWidth,
-                backgroundColor = extended.cardElevated.copy(alpha = 0.85f),
+                drawerOpen = true,
+                width = drawerWidth,
+                backgroundColor = drawerBg,
                 borderColor = extended.glassBorder,
                 drawerContent = drawerContent,
             )
@@ -437,20 +431,23 @@ fun ChillioFocusCard(
     val extended = LocalChillioExtendedColors.current
     val isDpad = LocalDeviceProfile.current.effectiveInputMode == EffectiveInputMode.DPAD
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (isFocused && isDpad) 1.055f else 1.0f,
-        animationSpec = tween(durationMillis = 130),
-        label = "chillio_focus_scale",
-    )
+    val scale = if (isDpad) {
+        animateFloatAsState(
+            targetValue = if (isFocused) 1.055f else 1.0f,
+            animationSpec = tween(durationMillis = 130),
+            label = "chillio_focus_scale",
+        ).value
+    } else 1.0f
     val borderColor = if (isFocused) extended.focusRing else extended.glassBorder
     val borderWidth = if (isFocused) 2.5.dp else 1.dp
+    val borderStroke = remember(borderWidth, borderColor) { BorderStroke(borderWidth, borderColor) }
     Surface(
         modifier = modifier
             .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .scale(scale)
+            .then(if (scale != 1.0f) Modifier.scale(scale) else Modifier)
             .onFocusChanged { isFocused = it.isFocused }
             .clip(shape)
-            .border(BorderStroke(borderWidth, borderColor), shape)
+            .border(borderStroke, shape)
             .focusable()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

@@ -107,11 +107,12 @@ object IptvProviderCatalog {
     )
 
     private val specsById: Map<String, StreamingProviderSpec> = specs.associateBy { it.id }
+    private val separatorRegex = Regex("""[|:\-_/()\[\],.;]+""")
+    private val multiSpaceRegex = Regex("""\s{2,}""")
 
     fun normalizeForMatch(raw: String): String =
-        raw.replace(Regex("""[|:\-_/()\[\],.;]+"""), " ")
-            .replace(Regex("""\s{2,}"""), " ")
-            .trim()
+        if (raw.isEmpty()) ""
+        else multiSpaceRegex.replace(separatorRegex.replace(raw, " "), " ").trim()
 
     fun findSpec(providerId: String): StreamingProviderSpec? =
         specsById[providerId.trim().lowercase()]
