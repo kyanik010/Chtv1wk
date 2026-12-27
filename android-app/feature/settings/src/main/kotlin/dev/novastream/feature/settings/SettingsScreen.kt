@@ -1012,6 +1012,30 @@ fun SettingsScreen(
             },
         )
     }
+    if (showClearWatchStatesDialog) {
+        val clearedMsg = stringResource(DsR.string.settings_watch_states_cleared)
+        AlertDialog(
+            onDismissRequest = { showClearWatchStatesDialog = false },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.settings_delete_all_watch_states), color = Color.White) },
+            text = { Text(stringResource(DsR.string.settings_delete_all_watch_states_confirm), color = extended.mutedText) },
+            confirmButton = {
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_delete),
+                    onClick = {
+                        scope.launch {
+                            metadataRepository.clearAllWatchStates()
+                            showClearWatchStatesDialog = false
+                            statusBanner = clearedMsg
+                        }
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearWatchStatesDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1042,29 +1066,5 @@ private fun SettingSwitchRow(label: String, checked: Boolean, onChange: (Boolean
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
         Switch(checked = checked, onCheckedChange = onChange)
-    }
-    if (showClearWatchStatesDialog) {
-        val clearedMsg = stringResource(DsR.string.settings_watch_states_cleared)
-        AlertDialog(
-            onDismissRequest = { showClearWatchStatesDialog = false },
-            containerColor = extended.cardElevated,
-            title = { Text(stringResource(DsR.string.settings_delete_all_watch_states), color = Color.White) },
-            text = { Text(stringResource(DsR.string.settings_delete_all_watch_states_confirm), color = extended.mutedText) },
-            confirmButton = {
-                ChillioPrimaryButton(
-                    text = stringResource(DsR.string.action_delete),
-                    onClick = {
-                        scope.launch {
-                            metadataRepository.clearAllWatchStates()
-                            showClearWatchStatesDialog = false
-                            statusBanner = clearedMsg
-                        }
-                    },
-                )
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearWatchStatesDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
-            },
-        )
     }
 }
