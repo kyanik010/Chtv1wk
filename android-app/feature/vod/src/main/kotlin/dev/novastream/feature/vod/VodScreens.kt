@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,40 +102,47 @@ fun MoviesScreen(
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val rawCategories by accountRepository.observeCategories(CategoryMediaType.MOVIE).collectAsState(initial = emptyList())
     val categories = remember(rawCategories, prefs.hiddenCategoryIds) { rawCategories.filter { "movie_${it.serverId}_${it.id}" !in prefs.hiddenCategoryIds } }
-    val rawMovies by accountRepository.observeMovies().collectAsState(initial = emptyList())
+    var selectedCat by rememberSaveable { mutableStateOf<String?>(null) }
+    var sortName by rememberSaveable { mutableStateOf(prefs.defaultSortOrder.name) }
+    var lastSelectedMovieKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val sort = remember(sortName) { runCatching { MediaSortOrder.valueOf(sortName) }.getOrDefault(MediaSortOrder.PROVIDER) }
+    val moviesFlow = remember(selectedCat) { accountRepository.observeMovies(categoryId = selectedCat) }
+    val rawMovies by moviesFlow.collectAsState(initial = emptyList())
     val allMovies = remember(rawMovies, prefs.hiddenCategoryIds) { rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
-    var selectedCat by remember { mutableStateOf<String?>(null) }
-    var sort by remember { mutableStateOf(prefs.defaultSortOrder) }
+    val gridState = rememberLazyGridState()
+    val categoryRowState = rememberLazyListState()
 
-    val movies = remember(allMovies, selectedCat, sort) {
-        val f = if (selectedCat == null) allMovies else allMovies.filter { it.categoryId == selectedCat }
+    val movies = remember(allMovies, sort) {
         when (sort) {
-            MediaSortOrder.ALPHABETICAL -> f.sortedBy { it.name.lowercase() }
-            MediaSortOrder.DATE_ADDED -> f.sortedByDescending { it.addedEpochMs }
-            MediaSortOrder.DATE_RELEASED -> f.sortedByDescending { it.year ?: 0 }
-            MediaSortOrder.RATING -> f.sortedByDescending { it.rating ?: 0.0 }
-            MediaSortOrder.PROVIDER -> f
+            MediaSortOrder.ALPHABETICAL -> allMovies.sortedBy { it.name.lowercase() }
+            MediaSortOrder.DATE_ADDED -> allMovies.sortedByDescending { it.addedEpochMs }
+            MediaSortOrder.DATE_RELEASED -> allMovies.sortedByDescending { it.year ?: 0 }
+            MediaSortOrder.RATING -> allMovies.sortedByDescending { it.rating ?: 0.0 }
+            MediaSortOrder.PROVIDER -> allMovies
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ChillioSectionHeader(stringResource(DsR.string.vod_movies_title), iconRes = DsR.drawable.ic_play_fill)
         VodFilterBar(
-            categories = categories.map { it.id to it.name },
+            categories = categories.map { Triple("${it.serverId}_${it.id}", it.id, it.name) },
             selectedCat = selectedCat,
             onSelectCat = { selectedCat = it },
             sort = sort,
-            onSelectSort = { sort = it },
+            onSelectSort = { sortName = it.name },
+            categoryListState = categoryRowState,
         )
         if (movies.isEmpty()) {
             EmptyStateView(stringResource(DsR.string.vod_empty), stringResource(DsR.string.home_empty_subtitle))
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 140.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(movies, key = { "${it.serverId}_${it.id}" }) { m ->
+                    val itemKey = "${m.serverId}_${m.id}"
                     ChillioPosterTile(
                         title = m.name,
                         posterUrl = m.posterUrl,
@@ -140,7 +150,11 @@ fun MoviesScreen(
                         rating = m.rating,
                         showTitles = prefs.posterLayout.showTitles,
                         showYear = prefs.posterLayout.showYear,
-                        onClick = { onOpenMovieDetail(m.serverId, m.id) },
+                        highlighted = lastSelectedMovieKey == itemKey,
+                        onClick = {
+                            lastSelectedMovieKey = itemKey
+                            onOpenMovieDetail(m.serverId, m.id)
+                        },
                     )
                 }
             }
@@ -157,40 +171,47 @@ fun SeriesScreen(
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val rawCategories by accountRepository.observeCategories(CategoryMediaType.SERIES).collectAsState(initial = emptyList())
     val categories = remember(rawCategories, prefs.hiddenCategoryIds) { rawCategories.filter { "series_${it.serverId}_${it.id}" !in prefs.hiddenCategoryIds } }
-    val rawSeries by accountRepository.observeSeries().collectAsState(initial = emptyList())
+    var selectedCat by rememberSaveable { mutableStateOf<String?>(null) }
+    var sortName by rememberSaveable { mutableStateOf(prefs.defaultSortOrder.name) }
+    var lastSelectedSeriesKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val sort = remember(sortName) { runCatching { MediaSortOrder.valueOf(sortName) }.getOrDefault(MediaSortOrder.PROVIDER) }
+    val seriesFlow = remember(selectedCat) { accountRepository.observeSeries(categoryId = selectedCat) }
+    val rawSeries by seriesFlow.collectAsState(initial = emptyList())
     val allSeries = remember(rawSeries, prefs.hiddenCategoryIds) { rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
-    var selectedCat by remember { mutableStateOf<String?>(null) }
-    var sort by remember { mutableStateOf(prefs.defaultSortOrder) }
+    val gridState = rememberLazyGridState()
+    val categoryRowState = rememberLazyListState()
 
-    val seriesList = remember(allSeries, selectedCat, sort) {
-        val f = if (selectedCat == null) allSeries else allSeries.filter { it.categoryId == selectedCat }
+    val seriesList = remember(allSeries, sort) {
         when (sort) {
-            MediaSortOrder.ALPHABETICAL -> f.sortedBy { it.name.lowercase() }
-            MediaSortOrder.DATE_ADDED -> f.sortedByDescending { it.lastModifiedEpochMs }
-            MediaSortOrder.DATE_RELEASED -> f.sortedByDescending { it.airYear }
-            MediaSortOrder.RATING -> f.sortedByDescending { it.rating ?: 0.0 }
-            MediaSortOrder.PROVIDER -> f
+            MediaSortOrder.ALPHABETICAL -> allSeries.sortedBy { it.name.lowercase() }
+            MediaSortOrder.DATE_ADDED -> allSeries.sortedByDescending { it.lastModifiedEpochMs }
+            MediaSortOrder.DATE_RELEASED -> allSeries.sortedByDescending { it.airYear }
+            MediaSortOrder.RATING -> allSeries.sortedByDescending { it.rating ?: 0.0 }
+            MediaSortOrder.PROVIDER -> allSeries
         }
     }
 
     Column(modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ChillioSectionHeader(stringResource(DsR.string.vod_series_title), iconRes = DsR.drawable.ic_television_bold)
         VodFilterBar(
-            categories = categories.map { it.id to it.name },
+            categories = categories.map { Triple("${it.serverId}_${it.id}", it.id, it.name) },
             selectedCat = selectedCat,
             onSelectCat = { selectedCat = it },
             sort = sort,
-            onSelectSort = { sort = it },
+            onSelectSort = { sortName = it.name },
+            categoryListState = categoryRowState,
         )
         if (seriesList.isEmpty()) {
             EmptyStateView(stringResource(DsR.string.vod_empty), stringResource(DsR.string.home_empty_subtitle))
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 140.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(seriesList, key = { "${it.serverId}_${it.id}" }) { s ->
+                    val itemKey = "${s.serverId}_${s.id}"
                     ChillioPosterTile(
                         title = s.name,
                         posterUrl = s.posterUrl,
@@ -198,7 +219,11 @@ fun SeriesScreen(
                         rating = s.rating,
                         showTitles = prefs.posterLayout.showTitles,
                         showYear = prefs.posterLayout.showYear,
-                        onClick = { onOpenSeriesDetail(s.serverId, s.id) },
+                        highlighted = lastSelectedSeriesKey == itemKey,
+                        onClick = {
+                            lastSelectedSeriesKey = itemKey
+                            onOpenSeriesDetail(s.serverId, s.id)
+                        },
                     )
                 }
             }
@@ -208,18 +233,19 @@ fun SeriesScreen(
 
 @Composable
 private fun VodFilterBar(
-    categories: List<Pair<String, String>>,
+    categories: List<Triple<String, String, String>>,
     selectedCat: String?,
     onSelectCat: (String?) -> Unit,
     sort: MediaSortOrder,
     onSelectSort: (MediaSortOrder) -> Unit,
+    categoryListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(state = categoryListState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item("all") {
                 ChillioGlassPill(stringResource(DsR.string.vod_filter_all), selected = selectedCat == null, onClick = { onSelectCat(null) })
             }
-            items(categories, key = { it.first }) { (id, name) ->
+            items(categories, key = { it.first }) { (_, id, name) ->
                 ChillioGlassPill(name, selected = selectedCat == id, onClick = { onSelectCat(id) })
             }
         }
@@ -240,10 +266,15 @@ private fun ChillioPosterTile(
     rating: Double?,
     showTitles: Boolean,
     showYear: Boolean,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
     val extended = LocalChillioExtendedColors.current
-    ChillioFocusCard(onClick = onClick, contentPadding = 6.dp) {
+    ChillioFocusCard(
+        onClick = onClick,
+        contentPadding = 6.dp,
+        containerColor = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else extended.glassSurface,
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp))) {
                 if (!posterUrl.isNullOrBlank()) {

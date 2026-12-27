@@ -2,6 +2,8 @@ package dev.novastream.core.network
 
 import android.content.Context
 import okhttp3.Cache
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -12,11 +14,17 @@ import java.util.concurrent.TimeUnit
 object HttpClientFactory {
     fun create(context: Context): OkHttpClient {
         val cacheDir = File(context.cacheDir, "novastream_http_cache")
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 48
+            maxRequestsPerHost = 12
+        }
         return OkHttpClient.Builder()
             .cache(Cache(cacheDir, 32L * 1024L * 1024L))
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(12, 5, TimeUnit.MINUTES))
+            .dispatcher(dispatcher)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)

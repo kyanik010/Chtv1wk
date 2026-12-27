@@ -316,4 +316,11 @@
     <string name="settings_delete_all_watch_states">حذف سجل المشاهدة بالكامل</string>
     <string name="settings_delete_all_watch_states_confirm">سيؤدي هذا إلى حذف تقدم المشاهدة لجميع الملفات الشخصية.</string>
     <string name="settings_watch_states_cleared">تم مسح سجل المشاهدة</string>
+    <string name="provider_counts_summary">%1$d قناة • %2$d فيلم • %3$d مسلسل</string>
+    <string name="provider_section_channels">قنوات %1$s</string>
+    <string name="provider_section_movies">أفلام %1$s</string>
+    <string name="provider_section_series">مسلسلات %1$s</string>
+    <string name="provider_section_empty">لا يوجد محتوى في هذا القسم لهذه المنصة داخل الاشتراك.</string>
+    <string name="provider_empty_title">لا يوجد محتوى لمنصة %1$s في اشتراكك</string>
+    <string name="provider_empty_subtitle">يُعرض هنا فقط المحتوى الموجود فعلياً داخل اشتراك IPTV النشط.</string>
 </resources>

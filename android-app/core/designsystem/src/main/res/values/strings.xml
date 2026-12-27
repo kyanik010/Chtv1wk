@@ -316,4 +316,11 @@
     <string name="settings_delete_all_watch_states">Delete All Watch States</string>
     <string name="settings_delete_all_watch_states_confirm">This removes all continue-watching progress across profiles.</string>
     <string name="settings_watch_states_cleared">Watch history cleared</string>
+    <string name="provider_counts_summary">%1$d Channels • %2$d Movies • %3$d Series</string>
+    <string name="provider_section_channels">%1$s Channels</string>
+    <string name="provider_section_movies">%1$s Movies</string>
+    <string name="provider_section_series">%1$s Series</string>
+    <string name="provider_section_empty">No content available in this section for this platform.</string>
+    <string name="provider_empty_title">No %1$s content in your subscription</string>
+    <string name="provider_empty_subtitle">Only items found in your active IPTV subscription are shown here.</string>
 </resources>

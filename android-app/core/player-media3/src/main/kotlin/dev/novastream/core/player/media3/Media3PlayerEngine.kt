@@ -87,7 +87,8 @@ class Media3PlayerEngine(
     }
 
     private val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(15_000, 50_000, 2_000, 4_000)
+        .setBufferDurationsMs(12_000, 45_000, 1_000, 2_000)
+        .setPrioritizeTimeOverSizeThresholds(true)
         .build()
 
     private val renderersFactory = DefaultRenderersFactory(appContext)
@@ -367,10 +368,23 @@ class Media3PlayerEngine(
         exoPlayer.playWhenReady = true
     }
 
+    fun clearSurface() {
+        if (released) return
+        runCatching {
+            exoPlayer.stop()
+            exoPlayer.clearVideoSurface()
+        }
+    }
+
     override fun release() {
+        if (released) return
         released = true
         handler.removeCallbacks(progressTicker)
         handler.removeCallbacksAndMessages(null)
+        runCatching {
+            exoPlayer.stop()
+            exoPlayer.clearVideoSurface()
+        }
         exoPlayer.removeListener(listener)
         exoPlayer.release()
     }

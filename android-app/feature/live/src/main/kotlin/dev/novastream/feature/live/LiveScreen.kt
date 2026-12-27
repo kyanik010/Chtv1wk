@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,11 +88,15 @@ fun LiveScreen(
     }
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
 
-    var drawerOpen by remember { mutableStateOf(true) }
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var onlyFavorites by remember { mutableStateOf(false) }
+    var drawerOpen by rememberSaveable { mutableStateOf(true) }
+    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
+    var onlyFavorites by rememberSaveable { mutableStateOf(false) }
+    var lastSelectedChannelKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val drawerListState = rememberLazyListState()
+    val channelGridState = rememberLazyGridState()
 
-    val rawChannels by accountRepository.observeLiveChannels(selectedCategory, prefs.hideAdultContent).collectAsState(initial = emptyList())
+    val rawChannelsFlow = remember(selectedCategory, prefs.hideAdultContent) { accountRepository.observeLiveChannels(selectedCategory, prefs.hideAdultContent) }
+    val rawChannels by rawChannelsFlow.collectAsState(initial = emptyList())
     val favKeys = remember(favorites) { favorites.filter { it.itemType == MediaItemType.LIVE }.map { it.itemKey }.toSet() }
     val channels = remember(rawChannels, onlyFavorites, favKeys, prefs.hiddenCategoryIds, prefs.liveChannelsSortOrder) {
         val visible = rawChannels.filter { ch -> "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds }
@@ -109,6 +116,7 @@ fun LiveScreen(
         drawerWidth = 250.dp,
         drawerContent = {
             LazyColumn(
+                state = drawerListState,
                 modifier = Modifier.fillMaxSize().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -189,6 +197,7 @@ fun LiveScreen(
                     )
                 } else {
                     LazyVerticalGrid(
+                        state = channelGridState,
                         columns = GridCells.Adaptive(minSize = 185.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -206,8 +215,10 @@ fun LiveScreen(
                             val isFav = itemKey in favKeys
                             ChillioFocusCard(
                                 onClick = {
+                                    lastSelectedChannelKey = itemKey
                                     onPlay(PlaybackRequest(itemKey, MediaItemType.LIVE, displayName, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId))
                                 },
+                                containerColor = if (lastSelectedChannelKey == itemKey) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else extended.glassSurface,
                                 contentPadding = 8.dp,
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

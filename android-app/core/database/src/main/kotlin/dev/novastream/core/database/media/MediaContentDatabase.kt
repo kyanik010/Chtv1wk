@@ -65,10 +65,14 @@ interface MediaContentDao {
     fun observe4kLiveStreams(hideAdult: Boolean): Flow<List<IptvLiveStreamEntity>>
     @Query("SELECT * FROM iptv_video ORDER BY addition_timestamp DESC LIMIT :limit")
     fun observeVideos(limit: Int = 3000): Flow<List<IptvVideoEntity>>
+    @Query("SELECT * FROM iptv_video WHERE category_id = :categoryId ORDER BY addition_timestamp DESC LIMIT :limit")
+    fun observeVideosByCategory(categoryId: String, limit: Int = 3000): Flow<List<IptvVideoEntity>>
     @Query("SELECT * FROM iptv_video WHERE server_id = :serverId AND id = :movieId LIMIT 1")
     suspend fun getVideoById(serverId: Long, movieId: String): IptvVideoEntity?
     @Query("SELECT * FROM iptv_series ORDER BY last_modified DESC LIMIT :limit")
     fun observeSeries(limit: Int = 3000): Flow<List<IptvSeriesEntity>>
+    @Query("SELECT * FROM iptv_series WHERE category_id = :categoryId ORDER BY last_modified DESC LIMIT :limit")
+    fun observeSeriesByCategory(categoryId: String, limit: Int = 3000): Flow<List<IptvSeriesEntity>>
     @Query("SELECT * FROM iptv_series WHERE server_id = :serverId AND id = :seriesId LIMIT 1")
     suspend fun getSeriesById(serverId: Long, seriesId: String): IptvSeriesEntity?
     @Query("SELECT * FROM iptv_series_episode WHERE server_id = :serverId AND series_id = :seriesId ORDER BY season_number ASC, episode_number ASC")

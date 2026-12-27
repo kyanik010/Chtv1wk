@@ -20,6 +20,8 @@ import androidx.compose.foundation.clickable
 import android.os.Build
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -1030,14 +1032,18 @@ fun ChillioMediaProviderStrip(
     selectedId: String? = null,
     onSelect: (MediaProviderBrand) -> Unit,
     modifier: Modifier = Modifier,
+    providers: List<MediaProviderBrand> = ChillioDefaultProviders,
+    countsById: Map<String, Int> = emptyMap(),
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    val uniqueProviders = remember(providers) { providers.distinctBy { it.id } }
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChillioDefaultProviders.forEach { provider ->
+        items(uniqueProviders, key = { it.id }) { provider ->
             val isSelected = selectedId == provider.id
+            val count = countsById[provider.id]
             Surface(
                 onClick = { onSelect(provider) },
                 shape = RoundedCornerShape(14.dp),
@@ -1046,6 +1052,7 @@ fun ChillioMediaProviderStrip(
                     width = if (isSelected) 1.5.dp else 1.dp,
                     color = if (isSelected) MaterialTheme.colorScheme.primary else LocalChillioExtendedColors.current.glassBorder,
                 ),
+                modifier = Modifier.sizeIn(minWidth = 112.dp, minHeight = 46.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1064,7 +1071,22 @@ fun ChillioMediaProviderStrip(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (count != null && count > 0) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.14f),
+                            shape = CircleShape,
+                        ) {
+                            Text(
+                                text = count.toString(),
+                                color = Color.White.copy(alpha = 0.85f),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

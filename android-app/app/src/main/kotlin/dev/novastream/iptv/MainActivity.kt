@@ -1,11 +1,15 @@
 package dev.novastream.iptv
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
@@ -46,6 +50,7 @@ import dev.novastream.core.model.PlaybackRequest
 import dev.novastream.core.model.Profile
 import dev.novastream.feature.epg.EpgScreen
 import dev.novastream.feature.home.HomeScreen
+import dev.novastream.feature.home.ProviderContentScreen
 import dev.novastream.feature.live.LiveScreen
 import dev.novastream.feature.onboarding.AddAccountScreen
 import dev.novastream.feature.onboarding.OnboardingScreen
@@ -71,6 +76,7 @@ sealed interface Route {
     @Serializable data class SeriesDetail(val serverId: Long, val seriesId: String) : Route
     @Serializable data object Epg : Route
     @Serializable data object Search : Route
+    @Serializable data class ProviderContent(val providerId: String) : Route
     @Serializable data object Settings : Route
     @Serializable data class Player(
         val itemKey: String,
@@ -94,6 +100,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         pendingDeepLink = parseDeepLink(intent)
         val container = (application as NovaStreamApplication).container
 
@@ -266,7 +277,8 @@ private fun ChillioAppShell(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
+    val isPlayerRoute = destination?.hasRoute<Route.Player>() == true
+    Column(modifier = if (isPlayerRoute) Modifier.fillMaxSize() else Modifier.fillMaxSize().safeDrawingPadding()) {
         if (!hideTopBar) {
             ChillioTopTabBar(
                 tabs = prefs.tabBarLayout.visibleTabs,
@@ -355,7 +367,20 @@ private fun ChillioAppShell(
                         onOpenEpg = { navigateTopTab(HomeTabId.TV_GUIDE) },
                         onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
                         onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
+                        onOpenProvider = { providerId -> navController.navigate(Route.ProviderContent(providerId)) },
                         onPlay = navigateToPlayer,
+                    )
+                }
+                composable<Route.ProviderContent> { entry ->
+                    val args = entry.toRoute<Route.ProviderContent>()
+                    ProviderContentScreen(
+                        providerId = args.providerId,
+                        accountRepository = container.accountRepository,
+                        profileRepository = container.profileRepository,
+                        onBack = { navController.popBackStack() },
+                        onPlay = navigateToPlayer,
+                        onOpenMovieDetail = { sId, mId -> navController.navigate(Route.MovieDetail(sId, mId)) },
+                        onOpenSeriesDetail = { sId, srId -> navController.navigate(Route.SeriesDetail(sId, srId)) },
                     )
                 }
                 composable<Route.Live> {
@@ -431,7 +456,12 @@ private fun ChillioAppShell(
                         onOpenProfiles = { navController.navigate(Route.Profiles) },
                     )
                 }
-                composable<Route.Player> { entry ->
+                composable<Route.Player>(
+                    enterTransition = { EnterTransition.None },
+                    exitTransition = { ExitTransition.None },
+                    popEnterTransition = { EnterTransition.None },
+                    popExitTransition = { ExitTransition.None },
+                ) { entry ->
                     val args = entry.toRoute<Route.Player>()
                     val itemType = runCatching { MediaItemType.valueOf(args.itemTypeName) }.getOrDefault(MediaItemType.LIVE)
                     PlayerScreen(

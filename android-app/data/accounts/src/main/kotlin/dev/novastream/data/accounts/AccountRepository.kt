@@ -2,6 +2,9 @@ package dev.novastream.data.accounts
 
 import dev.novastream.core.common.AppDispatchers
 import dev.novastream.core.common.AppResult
+import dev.novastream.core.common.DetectedStreamingProvider
+import dev.novastream.core.common.IptvMediaHint
+import dev.novastream.core.common.IptvProviderCatalog
 import dev.novastream.core.common.SafeLogger
 import dev.novastream.core.database.media.FileEntity
 import dev.novastream.core.database.media.IptvCategoryEntity
@@ -29,19 +32,30 @@ import dev.novastream.core.network.WebDavClient
 import dev.novastream.core.network.XtreamApiClient
 import android.util.Base64
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class PlaybackAuth(
     val headers: Map<String, String> = emptyMap(),
     val ftpUsername: String = "",
     val ftpPassword: String = "",
     val userAgent: String? = null,
+)
+
+data class ProviderContentBundle(
+    val providerId: String,
+    val displayName: String,
+    val channels: List<LiveChannel> = emptyList(),
+    val movies: List<VodMovie> = emptyList(),
+    val series: List<VodSeries> = emptyList(),
 )
 
 class AccountRepository(
@@ -55,27 +69,110 @@ class AccountRepository(
     private val xtreamClient = XtreamApiClient(okHttpClient)
     private val webDavClient = WebDavClient(okHttpClient)
     private val ftpClient = FtpClientWrapper()
+    private val playbackAuthCache = ConcurrentHashMap<Long, PlaybackAuth>()
 
     val accounts: Flow<List<Account>> = prefsStore.accounts
 
     fun observeCategories(type: CategoryMediaType): Flow<List<MediaCategory>> =
-        dao.observeCategories(type.name).map { list -> list.map { MediaCategory(it.id, it.serverId, it.name, it.displayOrder, type) } }
+        dao.observeCategories(type.name)
+            .map { list -> list.map { MediaCategory(it.id, it.serverId, it.name, it.displayOrder, type) } }
+            .flowOn(dispatchers.io)
 
-    fun observeLiveChannels(categoryId: String?, hideAdult: Boolean): Flow<List<LiveChannel>> {
+    fun observeLiveChannels(categoryId: String?, hideAdult: Boolean, limit: Int = 5000): Flow<List<LiveChannel>> {
         val src = when (categoryId) {
-            null, "ALL" -> dao.observeLiveStreams(hideAdult)
+            null, "ALL" -> dao.observeLiveStreams(hideAdult, limit)
             "4K" -> dao.observe4kLiveStreams(hideAdult)
             else -> dao.observeLiveStreamsByCategory(categoryId, hideAdult)
         }
-        return src.map { list -> list.map { LiveChannel(it.streamId, it.serverId, it.name, it.categoryId, it.streamIcon, it.streamPlaybackUrl, it.streamEpgChannel, it.is4k, it.isAdult, it.catchupHoursAvailability, it.added, it.displayOrder) } }
+        return src
+            .map { list -> list.map { LiveChannel(it.streamId, it.serverId, it.name, it.categoryId, it.streamIcon, it.streamPlaybackUrl, it.streamEpgChannel, it.is4k, it.isAdult, it.catchupHoursAvailability, it.added, it.displayOrder) } }
+            .flowOn(dispatchers.io)
     }
 
-    fun observeMovies(): Flow<List<VodMovie>> = dao.observeVideos().map { list ->
-        list.map { VodMovie(it.id, it.serverId, it.name, it.categoryId, it.streamExtension, it.playbackUrl, it.posterUrl, overview = it.overview, year = it.year, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, addedEpochMs = it.additionTimestamp) }
+    fun observeMovies(categoryId: String? = null, limit: Int = 3000): Flow<List<VodMovie>> {
+        val src = if (categoryId.isNullOrBlank()) dao.observeVideos(limit) else dao.observeVideosByCategory(categoryId, limit)
+        return src
+            .map { list -> list.map { VodMovie(it.id, it.serverId, it.name, it.categoryId, it.streamExtension, it.playbackUrl, it.posterUrl, overview = it.overview, year = it.year, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, addedEpochMs = it.additionTimestamp) } }
+            .flowOn(dispatchers.io)
     }
 
-    fun observeSeries(): Flow<List<VodSeries>> = dao.observeSeries().map { list ->
-        list.map { VodSeries(it.id, it.serverId, it.name, it.categoryId, it.posterUrl, overview = it.overview, airYear = it.airYear, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, lastModifiedEpochMs = it.lastModified) }
+    fun observeSeries(categoryId: String? = null, limit: Int = 3000): Flow<List<VodSeries>> {
+        val src = if (categoryId.isNullOrBlank()) dao.observeSeries(limit) else dao.observeSeriesByCategory(categoryId, limit)
+        return src
+            .map { list -> list.map { VodSeries(it.id, it.serverId, it.name, it.categoryId, it.posterUrl, overview = it.overview, airYear = it.airYear, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, lastModifiedEpochMs = it.lastModified) } }
+            .flowOn(dispatchers.io)
+    }
+
+    /**
+     * Detects deduplicated streaming platforms strictly from the user's IPTV subscription.
+     * Runs entirely on background IO/Default dispatcher — zero Main Thread blocking.
+     */
+    fun observeDetectedProviders(hideAdult: Boolean): Flow<List<DetectedStreamingProvider>> {
+        val liveCatsFlow = dao.observeCategories(CategoryMediaType.LIVE.name)
+        val movieCatsFlow = dao.observeCategories(CategoryMediaType.MOVIE.name)
+        val seriesCatsFlow = dao.observeCategories(CategoryMediaType.SERIES.name)
+        val liveFlow = dao.observeLiveStreams(hideAdult, 5000)
+        val moviesFlow = dao.observeVideos(3000)
+        val seriesFlow = dao.observeSeries(3000)
+
+        return combine(
+            combine(liveCatsFlow, movieCatsFlow, seriesCatsFlow) { lc, mc, sc -> Triple(lc, mc, sc) },
+            combine(liveFlow, moviesFlow, seriesFlow) { l, m, s -> Triple(l, m, s) },
+        ) { cats, items ->
+            val liveCatNames = cats.first.associate { (it.serverId to it.id) to it.name }
+            val movieCatNames = cats.second.associate { (it.serverId to it.id) to it.name }
+            val seriesCatNames = cats.third.associate { (it.serverId to it.id) to it.name }
+
+            val chHints = items.first.map { IptvMediaHint(it.serverId, it.streamId, it.name, liveCatNames[it.serverId to it.categoryId].orEmpty()) }
+            val mvHints = items.second.map { IptvMediaHint(it.serverId, it.id, it.name, movieCatNames[it.serverId to it.categoryId].orEmpty()) }
+            val srHints = items.third.map { IptvMediaHint(it.serverId, it.id, it.name, seriesCatNames[it.serverId to it.categoryId].orEmpty()) }
+
+            IptvProviderCatalog.detectProviders(chHints, mvHints, srHints)
+        }.flowOn(dispatchers.io)
+    }
+
+    /**
+     * Strictly filters the user's IPTV subscription for a single canonical provider ID.
+     * Returns ordered content: Channels -> Movies -> Series.
+     */
+    fun observeProviderContent(providerId: String, hideAdult: Boolean): Flow<ProviderContentBundle> {
+        val spec = IptvProviderCatalog.findSpec(providerId)
+        val label = spec?.displayName ?: providerId
+        val liveCatsFlow = dao.observeCategories(CategoryMediaType.LIVE.name)
+        val movieCatsFlow = dao.observeCategories(CategoryMediaType.MOVIE.name)
+        val seriesCatsFlow = dao.observeCategories(CategoryMediaType.SERIES.name)
+        val liveFlow = dao.observeLiveStreams(hideAdult, 5000)
+        val moviesFlow = dao.observeVideos(3000)
+        val seriesFlow = dao.observeSeries(3000)
+
+        return combine(
+            combine(liveCatsFlow, movieCatsFlow, seriesCatsFlow) { lc, mc, sc -> Triple(lc, mc, sc) },
+            combine(liveFlow, moviesFlow, seriesFlow) { l, m, s -> Triple(l, m, s) },
+        ) { cats, items ->
+            val liveCatNames = cats.first.associate { (it.serverId to it.id) to it.name }
+            val movieCatNames = cats.second.associate { (it.serverId to it.id) to it.name }
+            val seriesCatNames = cats.third.associate { (it.serverId to it.id) to it.name }
+
+            val matchedChannels = items.first
+                .filter { IptvProviderCatalog.matchesProvider(providerId, it.name, liveCatNames[it.serverId to it.categoryId].orEmpty()) }
+                .map { LiveChannel(it.streamId, it.serverId, it.name, it.categoryId, it.streamIcon, it.streamPlaybackUrl, it.streamEpgChannel, it.is4k, it.isAdult, it.catchupHoursAvailability, it.added, it.displayOrder) }
+
+            val matchedMovies = items.second
+                .filter { IptvProviderCatalog.matchesProvider(providerId, it.name, movieCatNames[it.serverId to it.categoryId].orEmpty()) }
+                .map { VodMovie(it.id, it.serverId, it.name, it.categoryId, it.streamExtension, it.playbackUrl, it.posterUrl, overview = it.overview, year = it.year, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, addedEpochMs = it.additionTimestamp) }
+
+            val matchedSeries = items.third
+                .filter { IptvProviderCatalog.matchesProvider(providerId, it.name, seriesCatNames[it.serverId to it.categoryId].orEmpty()) }
+                .map { VodSeries(it.id, it.serverId, it.name, it.categoryId, it.posterUrl, overview = it.overview, airYear = it.airYear, rating = it.rating, genre = it.genre, language = it.language, tmdbId = it.tmdbId, lastModifiedEpochMs = it.lastModified) }
+
+            ProviderContentBundle(
+                providerId = providerId,
+                displayName = label,
+                channels = matchedChannels,
+                movies = matchedMovies,
+                series = matchedSeries,
+            )
+        }.flowOn(dispatchers.io)
     }
 
     suspend fun getMovie(serverId: Long, movieId: String): VodMovie? = withContext(dispatchers.io) {
@@ -89,14 +186,15 @@ class AccountRepository(
     fun observeSeriesEpisodes(serverId: Long, seriesId: String): Flow<List<VodEpisode>> =
         dao.observeSeriesEpisodes(serverId, seriesId).map { list ->
             list.map { VodEpisode(it.id, it.serverId, it.seriesId, it.seasonNumber, it.episodeNumber, it.title, it.overview, it.stillUrl, it.streamExtension, it.playbackUrl, it.runtimeMinutes) }
-        }
+        }.flowOn(dispatchers.io)
 
     suspend fun buildPlaybackAuth(serverId: Long): PlaybackAuth = withContext(dispatchers.io) {
+        playbackAuthCache[serverId]?.let { return@withContext it }
         val server = dao.observeServers().first().firstOrNull { it.id == serverId } ?: return@withContext PlaybackAuth()
         val account = prefsStore.accounts.first().firstOrNull { it.id == server.identifier } ?: return@withContext PlaybackAuth()
-        val creds = loadCredentials(account.id)
-        when (account.type) {
+        val auth = when (account.type) {
             AccountType.WEBDAV -> {
+                val creds = loadCredentials(account.id)
                 val headers = if (creds.username.isNotBlank()) {
                     val raw = "${creds.username}:${creds.password}".toByteArray(Charsets.UTF_8)
                     val encoded = Base64.encodeToString(raw, Base64.NO_WRAP)
@@ -104,13 +202,18 @@ class AccountRepository(
                 } else emptyMap()
                 PlaybackAuth(headers = headers, userAgent = account.userAgent)
             }
-            AccountType.FTP -> PlaybackAuth(
-                ftpUsername = creds.username.ifBlank { "anonymous" },
-                ftpPassword = creds.password,
-                userAgent = account.userAgent,
-            )
+            AccountType.FTP -> {
+                val creds = loadCredentials(account.id)
+                PlaybackAuth(
+                    ftpUsername = creds.username.ifBlank { "anonymous" },
+                    ftpPassword = creds.password,
+                    userAgent = account.userAgent,
+                )
+            }
             else -> PlaybackAuth(userAgent = account.userAgent)
         }
+        playbackAuthCache[serverId] = auth
+        auth
     }
 
     suspend fun updateAccountMetadata(
@@ -149,6 +252,7 @@ class AccountRepository(
         secretStore.putSecret("acct_${id}_user", credentials.username)
         secretStore.putSecret("acct_${id}_pass", credentials.password)
         prefsStore.updateAccounts { current -> current.filterNot { it.id == id } + account }
+        playbackAuthCache.clear()
         syncAccount(account, credentials, inlineM3uContent)
     }
 
@@ -157,6 +261,7 @@ class AccountRepository(
         secretStore.removeSecret("acct_${accountId}_pass")
         dao.deleteServerByIdentifier(accountId)
         prefsStore.updateAccounts { list -> list.filterNot { it.id == accountId } }
+        playbackAuthCache.clear()
     }
 
     suspend fun syncAccount(account: Account, providedCredentials: AccountCredentials? = null, inlineM3uContent: String? = null): AppResult<Account> = withContext(dispatchers.io) {
@@ -239,6 +344,7 @@ class AccountRepository(
                 }
             }
             prefsStore.updateAccounts { list -> list.map { if (it.id == updated.id) updated else it } }
+            playbackAuthCache.clear()
             AppResult.Success(updated)
         } catch (io: IOException) {
             SafeLogger.w("AccountRepo", "Network error during sync", io)

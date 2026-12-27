@@ -85,6 +85,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -158,6 +162,7 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
+    val localView = LocalView.current
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maxVolume = remember(audioManager) { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
     val layoutDirection = LocalLayoutDirection.current
@@ -506,12 +511,36 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    var isExiting by remember { mutableStateOf(false) }
+
+    fun exitPlayer() {
+        if (isExiting) return
+        isExiting = true
+        val snap = primaryEngine.state.value
+        saveWatchProgress(snap.positionMs, snap.durationMs)
+        secondaryEngine?.clearSurface()
+        primaryEngine.clearSurface()
+        secondaryEngine?.release()
+        secondaryEngine = null
+        primaryEngine.release()
+        onBack()
+    }
+
+    DisposableEffect(activity, localView) {
+        val window = activity?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, localView) }
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (insetsController != null) {
+            insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        }
         onDispose {
             val snap = primaryEngine.state.value
             saveWatchProgress(snap.positionMs, snap.durationMs)
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (insetsController != null) {
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             secondaryEngine?.release()
             secondaryEngine = null
             primaryEngine.release()
@@ -522,9 +551,7 @@ fun PlayerScreen(
         when {
             activeDialog != PlayerDialog.NONE -> activeDialog = PlayerDialog.NONE
             showGuideDrawer -> showGuideDrawer = false
-            showNextEpisodeOverlay -> nextEpisodeDismissedFor = currentRequest.itemKey
-            showOsd -> showOsd = false
-            else -> onBack()
+            else -> exitPlayer()
         }
     }
 
@@ -674,21 +701,28 @@ fun PlayerScreen(
         // Video Surface: single or side-by-side Multi-View (max 2 hardware-safe streams)
         Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                AndroidView(
-                    factory = { ctx ->
-                        PlayerView(ctx).apply {
-                            useController = false
-                            keepScreenOn = true
-                            player = primaryEngine.exoPlayer
-                        }
-                    },
-                    update = { view ->
-                        view.player = primaryEngine.exoPlayer
-                        view.resizeMode = resizeMode
-                        applySubtitleStyleToView(view.subtitleView, snapshot.subtitleStyle)
-                    },
-                    modifier = videoAspectModifier,
-                )
+                if (!isExiting) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PlayerView(ctx).apply {
+                                useController = false
+                                keepScreenOn = true
+                                setKeepContentOnPlayerReset(false)
+                                setShutterBackgroundColor(android.graphics.Color.BLACK)
+                                player = primaryEngine.exoPlayer
+                            }
+                        },
+                        update = { view ->
+                            view.player = primaryEngine.exoPlayer
+                            view.resizeMode = resizeMode
+                            applySubtitleStyleToView(view.subtitleView, snapshot.subtitleStyle)
+                        },
+                        onRelease = { view ->
+                            view.player = null
+                        },
+                        modifier = videoAspectModifier,
+                    )
+                }
             }
             val sec = secondaryEngine
             val secCh = secondaryChannel
@@ -697,16 +731,21 @@ fun PlayerScreen(
                     modifier = Modifier.weight(1f).fillMaxHeight().background(Color.Black),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            PlayerView(ctx).apply {
-                                useController = false
-                                player = sec.exoPlayer
-                            }
-                        },
-                        update = { view -> view.player = sec.exoPlayer },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (!isExiting) {
+                        AndroidView(
+                            factory = { ctx ->
+                                PlayerView(ctx).apply {
+                                    useController = false
+                                    setKeepContentOnPlayerReset(false)
+                                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                                    player = sec.exoPlayer
+                                }
+                            },
+                            update = { view -> view.player = sec.exoPlayer },
+                            onRelease = { view -> view.player = null },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     Surface(
                         color = Color.Black.copy(alpha = 0.72f),
                         shape = RoundedCornerShape(8.dp),
@@ -931,7 +970,7 @@ fun PlayerScreen(
                     OsdIconButton(
                         iconRes = DsR.drawable.ic_arrow_left_bold,
                         contentDescription = stringResource(DsR.string.action_back),
-                        onClick = onBack,
+                        onClick = { exitPlayer() },
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

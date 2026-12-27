@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.novastream.core.designsystem.ChillioBrandLogo
 import dev.novastream.core.designsystem.ChillioFocusCard
+import androidx.compose.foundation.lazy.rememberLazyListState
+import dev.novastream.core.designsystem.ChillioDefaultProviders
 import dev.novastream.core.designsystem.ChillioMediaProviderStrip
 import dev.novastream.core.designsystem.ChillioPlaceholderBox
 import dev.novastream.core.designsystem.ChillioRatingBadge
@@ -86,6 +88,7 @@ fun HomeScreen(
     onOpenEpg: () -> Unit,
     onOpenMovieDetail: (Long, String) -> Unit,
     onOpenSeriesDetail: (Long, String) -> Unit,
+    onOpenProvider: (String) -> Unit = {},
     onPlay: (PlaybackRequest) -> Unit,
 ) {
     val extended = LocalChillioExtendedColors.current
@@ -97,6 +100,18 @@ fun HomeScreen(
     val channels = remember(rawChannels, prefs.hiddenCategoryIds) { rawChannels.filter { "live_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     val movies = remember(rawMovies, prefs.hiddenCategoryIds) { rawMovies.filter { "movie_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
     val series = remember(rawSeries, prefs.hiddenCategoryIds) { rawSeries.filter { "series_${it.serverId}_${it.categoryId}" !in prefs.hiddenCategoryIds } }
+    val detectedProvidersFlow = remember(prefs.hideAdultContent) {
+        accountRepository.observeDetectedProviders(prefs.hideAdultContent)
+    }
+    val detectedProviders by detectedProvidersFlow.collectAsState(initial = emptyList())
+    val providerBrands = remember(detectedProviders) {
+        val byId = ChillioDefaultProviders.associateBy { it.id }
+        detectedProviders.mapNotNull { det -> byId[det.id] }.distinctBy { it.id }
+    }
+    val providerCounts = remember(detectedProviders) {
+        detectedProviders.associate { it.id to it.totalCount }
+    }
+    val homeListState = rememberLazyListState()
     val watchStates by profileRepository.watchStates.collectAsState(initial = emptyList())
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
 
@@ -142,19 +157,24 @@ fun HomeScreen(
     val featuredMovie = movies.firstOrNull { !it.backdropUrl.isNullOrBlank() || !it.posterUrl.isNullOrBlank() }
 
     LazyColumn(
+        state = homeListState,
         modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        item("providers_strip") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChillioSectionHeader(
-                    title = stringResource(DsR.string.home_providers_title),
-                    iconRes = DsR.drawable.ic_compass_bold,
-                )
-                ChillioMediaProviderStrip(
-                    selectedId = null,
-                    onSelect = { onOpenMovies() },
-                )
+        if (providerBrands.isNotEmpty()) {
+            item("providers_strip") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChillioSectionHeader(
+                        title = stringResource(DsR.string.home_providers_title),
+                        iconRes = DsR.drawable.ic_compass_bold,
+                    )
+                    ChillioMediaProviderStrip(
+                        selectedId = null,
+                        providers = providerBrands,
+                        countsById = providerCounts,
+                        onSelect = { provider -> onOpenProvider(provider.id) },
+                    )
+                }
             }
         }
         // Featured Hero Banner (Chillio immersive widescreen header)
