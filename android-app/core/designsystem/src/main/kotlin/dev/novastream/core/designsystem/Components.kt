@@ -1007,3 +1007,66 @@ fun ChillioExternalPlaybackDialog(
         },
     )
 }
+
+
+data class MediaProviderBrand(val id: String, val label: String, val iconRes: Int)
+
+val ChillioDefaultProviders: List<MediaProviderBrand> = listOf(
+    MediaProviderBrand("netflix", "Netflix", R.drawable.media_provider_netflix),
+    MediaProviderBrand("prime", "Prime Video", R.drawable.media_provider_prime),
+    MediaProviderBrand("disney", "Disney+", R.drawable.media_provider_disney),
+    MediaProviderBrand("hbo", "Max", R.drawable.media_provider_hbo),
+    MediaProviderBrand("apple", "Apple TV+", R.drawable.media_provider_apple),
+    MediaProviderBrand("paramount", "Paramount+", R.drawable.media_provider_paramount),
+    MediaProviderBrand("peacock", "Peacock", R.drawable.media_provider_peacock),
+    MediaProviderBrand("hulu", "Hulu", R.drawable.media_provider_hulu),
+    MediaProviderBrand("showtime", "Showtime", R.drawable.media_provider_showtime),
+    MediaProviderBrand("shahid", "Shahid", R.drawable.media_provider_shahid),
+    MediaProviderBrand("watchit", "WatchIt", R.drawable.media_provider_watchit),
+)
+
+@Composable
+fun ChillioMediaProviderStrip(
+    selectedId: String? = null,
+    onSelect: (MediaProviderBrand) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChillioDefaultProviders.forEach { provider ->
+            val isSelected = selectedId == provider.id
+            Surface(
+                onClick = { onSelect(provider) },
+                shape = RoundedCornerShape(14.dp),
+                color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else LocalChillioExtendedColors.current.glassSurface,
+                border = BorderStroke(
+                    width = if (isSelected) 1.5.dp else 1.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else LocalChillioExtendedColors.current.glassBorder,
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Image(
+                        painter = painterResource(provider.iconRes),
+                        contentDescription = provider.label,
+                        modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)),
+                        contentScale = ContentScale.Fit,
+                    )
+                    Text(
+                        text = provider.label,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}

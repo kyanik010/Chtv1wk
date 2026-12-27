@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,6 +83,12 @@ import java.util.Locale
 import dev.novastream.core.model.VodMovie
 import dev.novastream.core.model.VodSeries
 import dev.novastream.data.accounts.AccountRepository
+import android.content.Intent
+import android.net.Uri
+import dev.novastream.core.common.AppResult
+import dev.novastream.core.model.WatchState
+import dev.novastream.data.metadata.EnrichedMediaDetails
+import dev.novastream.data.metadata.MetadataRepository
 import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.launch
 
@@ -277,6 +285,7 @@ fun MovieDetailScreen(
     movieId: String,
     accountRepository: AccountRepository,
     profileRepository: ProfileRepository,
+    metadataRepository: MetadataRepository? = null,
     onBack: () -> Unit,
     onPlay: (PlaybackRequest) -> Unit,
 ) {
@@ -296,9 +305,9 @@ fun MovieDetailScreen(
     val isImmersive = prefs.mediaDetailsStyle == MediaDetailsStylePreference.IMMERSIVE
 
     Box(modifier = Modifier.fillMaxSize()) {
-        if (isImmersive && (!m.backdropUrl.isNullOrBlank() || !m.posterUrl.isNullOrBlank())) {
+        if (isImmersive && !displayBackdrop.isNullOrBlank()) {
             AsyncImage(
-                model = m.backdropUrl ?: m.posterUrl,
+                model = displayBackdrop,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -324,13 +333,27 @@ fun MovieDetailScreen(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(m.name, style = MaterialTheme.typography.displaySmall, color = Color.White, fontWeight = FontWeight.Bold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    m.rating?.let { ChillioRatingBadge("tmdb", String.format(Locale.US, "%.1f", it)) }
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val liveRatings = enriched?.ratings.orEmpty()
+                    if (liveRatings.isNotEmpty()) {
+                        liveRatings.forEach { r -> ChillioRatingBadge(r.source, r.scoreText) }
+                    } else {
+                        m.rating?.let { ChillioRatingBadge("tmdb", String.format(Locale.US, "%.1f", it)) }
+                    }
                     m.year?.let { ChillioGlassPill(it.toString()) }
-                    if (m.genre.isNotBlank()) ChillioGlassPill(m.genre)
+                    enriched?.runtimeMinutes?.let { ChillioGlassPill("${it}m") }
+                    val genreText = enriched?.genres?.take(2)?.joinToString(" • ")?.ifBlank { null } ?: m.genre
+                    if (genreText.isNotBlank()) ChillioGlassPill(genreText)
                 }
-                if (m.overview.isNotBlank()) {
-                    Text(m.overview, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f), maxLines = 5, overflow = TextOverflow.Ellipsis)
+                if (!enriched?.directors.isNullOrEmpty()) {
+                    Text(
+                        "${stringResource(DsR.string.details_directors)}: ${enriched!!.directors.take(3).joinToString(", ")}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = extended.mutedText,
+                    )
+                }
+                if (displayOverview.isNotBlank()) {
+                    Text(displayOverview, style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.85f), maxLines = 4, overflow = TextOverflow.Ellipsis)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
                     Button(
@@ -358,11 +381,49 @@ fun MovieDetailScreen(
                         Text(stringResource(if (isFav) DsR.string.action_unfavorite else DsR.string.action_favorite), color = Color.White)
                     }
                     ChillioGlassPill(
+                        label = stringResource(if (isWatched) DsR.string.details_mark_unwatched else DsR.string.details_mark_watched),
+                        iconRes = if (isWatched) DsR.drawable.ic_check_circle_fill else DsR.drawable.ic_check_bold,
+                        onClick = {
+                            scope.launch {
+                                profileRepository.saveWatchState(
+                                    WatchState(profileId, itemKey, MediaItemType.MOVIE, m.name, m.posterUrl, m.playbackUrl, positionMs = 0L, durationMs = 0L, updatedEpochMs = System.currentTimeMillis(), isCompleted = !isWatched),
+                                )
+                                if (resolvedTmdbId != null && metadataRepository != null) {
+                                    metadataRepository.syncTraktWatched(resolvedTmdbId, isSeries = false, remove = isWatched)
+                                }
+                            }
+                        },
+                    )
+                    enriched?.trailers?.firstOrNull()?.let { trailer ->
+                        ChillioGlassPill(
+                            label = stringResource(DsR.string.details_watch_trailer),
+                            iconRes = DsR.drawable.ic_play_bold,
+                            onClick = {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(trailer.url))) }
+                            },
+                        )
+                    }
+                    ChillioGlassPill(
                         label = stringResource(DsR.string.action_play_external),
                         iconRes = DsR.drawable.ic_frame_corners_bold,
                         onClick = { showExternalPicker = true },
                     )
                     ChillioGlassPill(label = stringResource(DsR.string.action_back), iconRes = DsR.drawable.ic_arrow_left_bold, onClick = onBack)
+                }
+                if (!enriched?.cast.isNullOrEmpty()) {
+                    Text(stringResource(DsR.string.details_cast), style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(enriched!!.cast.take(8), key = { it.id }) { member ->
+                            Column(modifier = Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Box(modifier = Modifier.size(56.dp).clip(CircleShape).background(extended.glassSurface)) {
+                                    if (!member.profileUrl.isNullOrBlank()) {
+                                        AsyncImage(model = member.profileUrl, contentDescription = member.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                    }
+                                }
+                                Text(member.name, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -386,6 +447,7 @@ fun SeriesDetailScreen(
     seriesId: String,
     accountRepository: AccountRepository,
     profileRepository: ProfileRepository,
+    metadataRepository: MetadataRepository? = null,
     onBack: () -> Unit,
     onPlay: (PlaybackRequest) -> Unit,
 ) {

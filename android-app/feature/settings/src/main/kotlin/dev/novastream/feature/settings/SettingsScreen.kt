@@ -68,6 +68,8 @@ import dev.novastream.core.model.AppTheme
 import dev.novastream.core.model.CategoryMediaType
 import dev.novastream.core.model.HomeTabId
 import dev.novastream.core.model.MediaDetailsStylePreference
+import dev.novastream.core.model.MediaSortOrder
+import dev.novastream.data.metadata.TraktDeviceCode
 import dev.novastream.core.player.api.ExternalPlayerLauncher
 import dev.novastream.data.accounts.AccountRepository
 import dev.novastream.data.epg.EpgRepository
@@ -124,8 +126,27 @@ fun SettingsScreen(
     var newFolderName by remember { mutableStateOf("") }
     var newEpgUrl by remember { mutableStateOf("") }
     var tmdbKey by remember { mutableStateOf("") }
+    var mdbListKey by remember { mutableStateOf("") }
     var traktKey by remember { mutableStateOf("") }
+    var traktSecret by remember { mutableStateOf("") }
     var openSubsKey by remember { mutableStateOf("") }
+    var hasTmdb by remember { mutableStateOf(false) }
+    var hasMdbList by remember { mutableStateOf(false) }
+    var hasTrakt by remember { mutableStateOf(false) }
+    var hasOpenSubs by remember { mutableStateOf(false) }
+    var traktConnected by remember { mutableStateOf(false) }
+    var traktDeviceCode by remember { mutableStateOf<TraktDeviceCode?>(null) }
+    var traktAuthMsg by remember { mutableStateOf<String?>(null) }
+    var showTraktDialog by remember { mutableStateOf(false) }
+    val traktWaitingMsg = stringResource(DsR.string.settings_trakt_waiting)
+    val traktConnectedMsg = stringResource(DsR.string.settings_trakt_connected)
+    LaunchedEffect(Unit) {
+        hasTmdb = metadataRepository.hasApiKey("tmdb")
+        hasMdbList = metadataRepository.hasApiKey("mdblist")
+        hasTrakt = metadataRepository.hasApiKey("trakt")
+        hasOpenSubs = metadataRepository.hasApiKey("opensubtitles")
+        traktConnected = metadataRepository.isTraktConnected()
+    }
     var backupJsonInput by remember { mutableStateOf("") }
     var showUpsellDialog by remember { mutableStateOf(false) }
     var showAuthDialog by remember { mutableStateOf<String?>(null) }
@@ -183,7 +204,69 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(showUpdateDialog) {
-        if (showUpdateDialog) {
+        if (showTraktDialog) {
+        AlertDialog(
+            onDismissRequest = { showTraktDialog = false },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.settings_trakt), color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (traktConnected) {
+                        Text(traktConnectedMsg, color = extended.successGreen)
+                    } else {
+                        traktDeviceCode?.let { dc ->
+                            Text(
+                                stringResource(DsR.string.settings_trakt_code_instructions, dc.verificationUrl, dc.userCode),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    traktAuthMsg?.let { Text(it, color = extended.mutedText, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                if (traktConnected) {
+                    ChillioOutlinedButton(
+                        text = stringResource(DsR.string.settings_trakt_disconnect),
+                        onClick = {
+                            scope.launch {
+                                metadataRepository.disconnectTrakt()
+                                traktConnected = false
+                                traktDeviceCode = null
+                                showTraktDialog = false
+                            }
+                        },
+                    )
+                } else {
+                    ChillioPrimaryButton(
+                        text = stringResource(DsR.string.settings_trakt_check_auth),
+                        onClick = {
+                            val code = traktDeviceCode?.deviceCode ?: return@ChillioPrimaryButton
+                            scope.launch {
+                                when (val res = metadataRepository.pollTraktDeviceToken(code)) {
+                                    is AppResult.Success -> {
+                                        if (res.data) {
+                                            traktConnected = true
+                                            traktAuthMsg = traktConnectedMsg
+                                        } else {
+                                            traktAuthMsg = traktWaitingMsg
+                                        }
+                                    }
+                                    is AppResult.Error -> traktAuthMsg = res.message
+                                    else -> Unit
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTraktDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
+            },
+        )
+    }
+    if (showUpdateDialog) {
             checkingUpdates = true
             updateStatusText = checkingUpdatesMsg
             val result = withContext(Dispatchers.IO) {
@@ -559,6 +642,38 @@ fun SettingsScreen(
                     SettingSwitchRow(stringResource(DsR.string.settings_fallback_player), prefs.player.fallbackToNextPlayer) { v ->
                         scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(fallbackToNextPlayer = v)) } }
                     }
+                    Text(stringResource(DsR.string.settings_autoplay_countdown, prefs.player.autoPlayCountdownSeconds), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(5, 10, 15, 20).forEach { sec ->
+                            ChillioGlassPill(label = "${sec}s", selected = prefs.player.autoPlayCountdownSeconds == sec) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(autoPlayCountdownSeconds = sec)) } }
+                            }
+                        }
+                    }
+                    Text(stringResource(DsR.string.settings_audio_delay_ms, prefs.player.audioDelayMs), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(-250, -100, 0, 100, 250).forEach { ms ->
+                            ChillioGlassPill(label = "${ms}ms", selected = prefs.player.audioDelayMs == ms) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(audioDelayMs = ms)) } }
+                            }
+                        }
+                    }
+                    Text(stringResource(DsR.string.settings_opensubtitles_lang), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("en", "ar", "fr", "es", "de").forEach { code ->
+                            ChillioGlassPill(label = code.uppercase(), selected = prefs.openSubtitlesLanguage == code) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(openSubtitlesLanguage = code) } }
+                            }
+                        }
+                    }
+                    Text(stringResource(DsR.string.settings_default_sort), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MediaSortOrder.entries.forEach { order ->
+                            ChillioGlassPill(label = order.name.replace('_', ' '), selected = prefs.defaultSortOrder == order) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(defaultSortOrder = order) } }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(DsR.string.settings_external_player), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
                     Row(
@@ -601,21 +716,54 @@ fun SettingsScreen(
                         val openSubsTitle = stringResource(DsR.string.settings_opensubtitles)
                         val traktTitle = stringResource(DsR.string.settings_trakt)
                         val putioTitle = stringResource(DsR.string.settings_putio)
-                        ChillioGlassPill(openSubsTitle) { showAuthDialog = openSubsTitle }
-                        ChillioGlassPill(traktTitle) { showAuthDialog = traktTitle }
+                        ChillioGlassPill(
+                            label = if (traktConnected) stringResource(DsR.string.settings_trakt_connected) else stringResource(DsR.string.settings_trakt_connect),
+                            selected = traktConnected,
+                        ) {
+                            showTraktDialog = true
+                            traktAuthMsg = null
+                            if (!traktConnected) {
+                                scope.launch {
+                                    when (val res = metadataRepository.startTraktDeviceAuth()) {
+                                        is AppResult.Success -> traktDeviceCode = res.data
+                                        is AppResult.Error -> traktAuthMsg = res.message
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                        }
+                        ChillioGlassPill(openSubsTitle, selected = hasOpenSubs) { showAuthDialog = openSubsTitle }
                         ChillioGlassPill(putioTitle) { showAuthDialog = putioTitle }
                         ChillioGlassPill(stringResource(DsR.string.settings_check_updates)) { showUpdateDialog = true }
                     }
+                    val okLabel = stringResource(DsR.string.settings_api_key_configured)
+                    val missLabel = stringResource(DsR.string.settings_api_key_missing)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ChillioGlassPill("TMDB: ${if (hasTmdb) okLabel else missLabel}", selected = hasTmdb)
+                        ChillioGlassPill("MDBList: ${if (hasMdbList) okLabel else missLabel}", selected = hasMdbList)
+                        ChillioGlassPill("Trakt: ${if (hasTrakt) okLabel else missLabel}", selected = hasTrakt)
+                        ChillioGlassPill("OpenSubtitles: ${if (hasOpenSubs) okLabel else missLabel}", selected = hasOpenSubs)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(tmdbKey, { tmdbKey = it }, label = { Text(stringResource(DsR.string.settings_tmdb_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
-                        OutlinedTextField(traktKey, { traktKey = it }, label = { Text(stringResource(DsR.string.settings_trakt_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(mdbListKey, { mdbListKey = it }, label = { Text(stringResource(DsR.string.settings_mdblist_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
                         OutlinedTextField(openSubsKey, { openSubsKey = it }, label = { Text(stringResource(DsR.string.settings_opensubtitles_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(traktKey, { traktKey = it }, label = { Text(stringResource(DsR.string.settings_trakt_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(traktSecret, { traktSecret = it }, label = { Text(stringResource(DsR.string.settings_trakt_secret_label)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
                     }
                     ChillioGlassPill(stringResource(DsR.string.action_save)) {
                         scope.launch {
                             if (tmdbKey.isNotBlank()) metadataRepository.saveOptionalApiKey("tmdb", tmdbKey)
+                            if (mdbListKey.isNotBlank()) metadataRepository.saveOptionalApiKey("mdblist", mdbListKey)
                             if (traktKey.isNotBlank()) metadataRepository.saveOptionalApiKey("trakt", traktKey)
+                            if (traktSecret.isNotBlank()) metadataRepository.saveOptionalApiKey("trakt_secret", traktSecret)
                             if (openSubsKey.isNotBlank()) metadataRepository.saveOptionalApiKey("opensubtitles", openSubsKey)
+                            hasTmdb = metadataRepository.hasApiKey("tmdb")
+                            hasMdbList = metadataRepository.hasApiKey("mdblist")
+                            hasTrakt = metadataRepository.hasApiKey("trakt")
+                            hasOpenSubs = metadataRepository.hasApiKey("opensubtitles")
                             statusBanner = apiKeysSavedMsg
                         }
                     }

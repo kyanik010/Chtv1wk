@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.novastream.core.designsystem.ChillioBrandLogo
 import dev.novastream.core.designsystem.ChillioFocusCard
+import dev.novastream.core.designsystem.ChillioMediaProviderStrip
 import dev.novastream.core.designsystem.ChillioPlaceholderBox
 import dev.novastream.core.designsystem.ChillioRatingBadge
 import dev.novastream.core.designsystem.ChillioSectionHeader
@@ -144,6 +145,18 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize().adaptiveLandscapePadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        item("providers_strip") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChillioSectionHeader(
+                    title = stringResource(DsR.string.home_providers_title),
+                    iconRes = DsR.drawable.ic_compass_bold,
+                )
+                ChillioMediaProviderStrip(
+                    selectedId = null,
+                    onSelect = { onOpenMovies() },
+                )
+            }
+        }
         // Featured Hero Banner (Chillio immersive widescreen header)
         if (featuredMovie != null) {
             item("hero") {

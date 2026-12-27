@@ -55,6 +55,7 @@ class AppContainer(context: Context) {
         mediaDb = mediaDatabase,
         prefsStore = prefsStore,
         secretStore = secretStore,
+        okHttpClient = okHttpClient,
         dispatchers = dispatchers,
     )
 

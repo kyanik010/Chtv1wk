@@ -123,6 +123,9 @@ import dev.novastream.core.player.api.ExternalPlayerLauncher
 import dev.novastream.core.player.media3.Media3PlayerEngine
 import dev.novastream.data.accounts.AccountRepository
 import dev.novastream.data.epg.EpgRepository
+import dev.novastream.core.common.AppResult
+import dev.novastream.data.metadata.MetadataRepository
+import dev.novastream.data.metadata.OnlineSubtitleResult
 import dev.novastream.data.profiles.ProfileRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -133,7 +136,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class PlayerDialog {
-    NONE, AUDIO, SUBTITLES, SUBTITLE_STYLE, ASPECT, SPEED, MULTIVIEW, EXTERNAL
+    NONE, AUDIO, SUBTITLES, SUBTITLE_STYLE, OPENSUBTITLES, ASPECT, SPEED, MULTIVIEW, EXTERNAL
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -150,6 +153,7 @@ fun PlayerScreen(
     accountRepository: AccountRepository,
     epgRepository: EpgRepository,
     profileRepository: ProfileRepository,
+    metadataRepository: MetadataRepository? = null,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -159,6 +163,12 @@ fun PlayerScreen(
     val layoutDirection = LocalLayoutDirection.current
     val scope = rememberCoroutineScope()
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
+    var openSubResults by remember { mutableStateOf<List<OnlineSubtitleResult>>(emptyList()) }
+    var openSubStatus by remember { mutableStateOf<String?>(null) }
+    var openSubSearching by remember { mutableStateOf(false) }
+    val openSubNeedKeyMsg = stringResource(DsR.string.player_opensubtitles_need_key)
+    val openSubEmptyMsg = stringResource(DsR.string.player_opensubtitles_empty)
+    val openSubLoadedMsg = stringResource(DsR.string.player_subtitle_loaded)
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
     val liveCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
     val rawLiveChannels by accountRepository.observeLiveChannels("ALL", prefs.hideAdultContent).collectAsState(initial = emptyList())
@@ -1246,6 +1256,21 @@ fun PlayerScreen(
                             Text((if (track.isSelected) "• " else "") + track.label)
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(DsR.string.player_audio_delay, prefs.player.audioDelayMs),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(-100, -50, 0, 50, 100).forEach { delta ->
+                            ChillioGlassPill(if (delta == 0) "0ms" else if (delta > 0) "+${delta}" else "$delta") {
+                                val nextDelay = if (delta == 0) 0 else (prefs.player.audioDelayMs + delta).coerceIn(-2000, 2000)
+                                scope.launch {
+                                    profileRepository.updatePreferences { p -> p.copy(player = p.player.copy(audioDelayMs = nextDelay)) }
+                                }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1293,10 +1318,76 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     ChillioOutlinedButton(
+                        text = stringResource(DsR.string.player_search_opensubtitles),
+                        onClick = {
+                            activeDialog = PlayerDialog.OPENSUBTITLES
+                            val repo = metadataRepository
+                            if (repo == null) {
+                                openSubStatus = openSubNeedKeyMsg
+                            } else {
+                                openSubSearching = true
+                                openSubStatus = null
+                                scope.launch {
+                                    when (val res = repo.searchOnlineSubtitles(request.title, prefs.openSubtitlesLanguage)) {
+                                        is AppResult.Success -> {
+                                            openSubResults = res.data
+                                            if (res.data.isEmpty()) openSubStatus = openSubEmptyMsg
+                                        }
+                                        is AppResult.Error -> openSubStatus = res.message
+                                        else -> Unit
+                                    }
+                                    openSubSearching = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ChillioOutlinedButton(
                         text = stringResource(DsR.string.player_subtitle_style),
                         onClick = { activeDialog = PlayerDialog.SUBTITLE_STYLE },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { activeDialog = PlayerDialog.NONE }) {
+                    Text(stringResource(DsR.string.action_close))
+                }
+            },
+        )
+        PlayerDialog.OPENSUBTITLES -> AlertDialog(
+            onDismissRequest = { activeDialog = PlayerDialog.NONE },
+            title = { Text(stringResource(DsR.string.player_search_opensubtitles)) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (openSubSearching) {
+                        PulsingWaveLoader()
+                    }
+                    openSubStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    openSubResults.take(12).forEach { item ->
+                        TextButton(
+                            onClick = {
+                                val repo = metadataRepository ?: return@TextButton
+                                scope.launch {
+                                    when (val dl = repo.downloadOnlineSubtitleUrl(item.fileId)) {
+                                        is AppResult.Success -> {
+                                            primaryEngine.setExternalSubtitle(dl.data, "application/x-subrip")
+                                            openSubStatus = openSubLoadedMsg
+                                            activeDialog = PlayerDialog.NONE
+                                        }
+                                        is AppResult.Error -> openSubStatus = dl.message
+                                        else -> Unit
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("${item.language.uppercase()} • ${item.releaseName.ifBlank { item.fileName }}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             },
             confirmButton = {

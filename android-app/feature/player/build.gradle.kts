@@ -26,5 +26,6 @@ dependencies {
     implementation(project(":core:player-media3"))
     implementation(project(":data:accounts"))
     implementation(project(":data:epg"))
+    implementation(project(":data:metadata"))
     implementation(project(":data:profiles"))
 }

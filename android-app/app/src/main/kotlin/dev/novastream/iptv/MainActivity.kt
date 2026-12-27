@@ -386,6 +386,7 @@ private fun ChillioAppShell(
                         movieId = args.movieId,
                         accountRepository = container.accountRepository,
                         profileRepository = container.profileRepository,
+                        metadataRepository = container.metadataRepository,
                         onBack = { navController.popBackStack() },
                         onPlay = navigateToPlayer,
                     )
@@ -397,6 +398,7 @@ private fun ChillioAppShell(
                         seriesId = args.seriesId,
                         accountRepository = container.accountRepository,
                         profileRepository = container.profileRepository,
+                        metadataRepository = container.metadataRepository,
                         onBack = { navController.popBackStack() },
                         onPlay = navigateToPlayer,
                     )
@@ -451,6 +453,7 @@ private fun ChillioAppShell(
                         accountRepository = container.accountRepository,
                         epgRepository = container.epgRepository,
                         profileRepository = container.profileRepository,
+                        metadataRepository = container.metadataRepository,
                         onBack = { navController.popBackStack() },
                     )
                 }
