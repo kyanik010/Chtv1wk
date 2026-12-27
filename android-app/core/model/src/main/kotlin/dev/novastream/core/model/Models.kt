@@ -129,6 +129,42 @@ enum class MediaDetailsStylePreference { IMMERSIVE, COMPACT }
 @Serializable enum class MediaSortOrder { PROVIDER, ALPHABETICAL, DATE_ADDED, DATE_RELEASED, RATING }
 
 @Serializable
+enum class ParentalRatingLevel(val maxAge: Int) {
+    PRESCHOOL(3),
+    GENERAL(6),
+    PARENTAL_GUIDANCE(10),
+    OLDER_CHILDREN(12),
+    TEENS(14),
+    MATURE(17),
+    ADULTS_ONLY(21),
+}
+
+@Serializable
+enum class AccountRefreshFrequency(val hours: Int) {
+    EVERY_HOUR(1),
+    EVERY_6_HOURS(6),
+    EVERY_12_HOURS(12),
+    DAILY(24),
+    MANUAL(0),
+}
+
+@Serializable
+enum class MpvHwdecMode(val mpvOption: String) {
+    AUTO("auto-safe"),
+    COPY("mediacodec-copy"),
+    DIRECT("mediacodec"),
+    NO("no"),
+}
+
+@Serializable
+enum class AudioChannelsMode(val mpvOption: String) {
+    AUTO("auto-safe"),
+    STEREO("stereo"),
+    SURROUND_5_1("5.1"),
+    SURROUND_7_1("7.1"),
+}
+
+@Serializable
 data class SubtitleStyle(
     val fontSizeSp: Float = 18f,
     val textColorArgb: Long = 0xFFFFFFFFL,
@@ -157,6 +193,12 @@ data class PlayerPreferences(
     val externalPlayerPackage: String? = null,
     val reconnectAttempts: Int = 3,
     val bufferModeBalanced: Boolean = true,
+    val mpvHwdec: MpvHwdecMode = MpvHwdecMode.AUTO,
+    val mpvDeinterlace: Boolean = false,
+    val mpvToneMapping: Boolean = true,
+    val tunneledPlayback: Boolean = false,
+    val audioChannels: AudioChannelsMode = AudioChannelsMode.AUTO,
+    val audioSpdifPassthrough: Boolean = false,
 )
 
 @Serializable
@@ -182,6 +224,12 @@ data class AppPreferences(
     val autoSelectProfileId: String? = null,
     val openSubtitlesLanguage: String = "en",
     val hiddenCategoryIds: Set<String> = emptySet(),
+    val liveNamingCleanupsEnabled: Boolean = true,
+    val liveNamingEmojisEnabled: Boolean = false,
+    val maxParentalRating: ParentalRatingLevel = ParentalRatingLevel.ADULTS_ONLY,
+    val liveCategoriesSortOrder: MediaSortOrder = MediaSortOrder.PROVIDER,
+    val liveChannelsSortOrder: MediaSortOrder = MediaSortOrder.PROVIDER,
+    val accountRefreshFrequency: AccountRefreshFrequency = AccountRefreshFrequency.DAILY,
 )
 
 data class PlaybackRequest(

@@ -15,6 +15,8 @@ private const val TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 private const val MDBLIST_BASE = "https://api.mdblist.com"
 private const val OPENSUBTITLES_BASE = "https://api.opensubtitles.com/api/v1"
 private const val TRAKT_BASE = "https://api.trakt.tv"
+private const val PUTIO_BASE = "https://api.put.io/v2"
+const val PUTIO_LINK_URL_PREFIX = "https://put.io/link?code="
 private const val CLIENT_USER_AGENT = "Chillio/1.4.0 (Android)"
 
 @Serializable
@@ -90,6 +92,48 @@ data class TraktToken(
     val refreshToken: String = "",
     val expiresInSec: Long = 0L,
     val createdAtSec: Long = 0L,
+)
+
+
+@Serializable
+data class TmdbCollection(
+    val id: Int,
+    val name: String,
+    val overview: String = "",
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val parts: List<SimilarTitle> = emptyList(),
+)
+
+@Serializable
+data class OpenSubtitlesLanguage(
+    val code: String,
+    val name: String,
+)
+
+@Serializable
+data class PutIoOobCode(
+    val code: String,
+    val verificationUrl: String,
+)
+
+@Serializable
+data class PutIoAccountInfo(
+    val username: String,
+    val email: String = "",
+    val diskSizeBytes: Long = 0L,
+    val diskUsedBytes: Long = 0L,
+)
+
+@Serializable
+data class PutIoFileItem(
+    val id: Long,
+    val name: String,
+    val contentType: String = "",
+    val sizeBytes: Long = 0L,
+    val isFolder: Boolean = false,
+    val parentId: Long = 0L,
+    val screenshotUrl: String? = null,
 )
 
 /**
@@ -282,6 +326,86 @@ object MetadataJsonParsers {
         )
     }
 
+    fun parseTmdbCollection(jsonText: String): TmdbCollection {
+        val obj = JSONObject(jsonText)
+        val id = obj.optInt("id", 0)
+        val name = obj.optString("name")
+        val overview = obj.optString("overview")
+        val poster = obj.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }
+            ?.let { "$TMDB_IMAGE_BASE/w500$it" }
+        val backdrop = obj.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }
+            ?.let { "$TMDB_IMAGE_BASE/w780$it" }
+        val parts = mutableListOf<SimilarTitle>()
+        obj.optJSONArray("parts")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                val pid = p.optInt("id", 0).takeIf { it > 0 } ?: continue
+                val title = p.optString("title").ifBlank { p.optString("name") }
+                if (title.isBlank()) continue
+                val pPoster = p.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { "$TMDB_IMAGE_BASE/w342$it" }
+                val date = p.optString("release_date").ifBlank { p.optString("first_air_date") }
+                val vote = p.optDouble("vote_average", 0.0).takeIf { it > 0.0 }
+                parts.add(SimilarTitle(pid, title, pPoster, date.take(4), vote))
+            }
+        }
+        return TmdbCollection(id, name, overview, poster, backdrop, parts)
+    }
+
+    fun parseOpenSubtitlesLanguages(jsonText: String): List<OpenSubtitlesLanguage> {
+        val arr = JSONObject(jsonText).optJSONArray("data") ?: return emptyList()
+        val out = mutableListOf<OpenSubtitlesLanguage>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val code = item.optString("language_code")
+            val name = item.optString("language_name")
+            if (code.isNotBlank() && name.isNotBlank()) {
+                out.add(OpenSubtitlesLanguage(code, name))
+            }
+        }
+        return out.sortedBy { it.name.lowercase() }
+    }
+
+    fun parsePutIoOobCode(jsonText: String): PutIoOobCode {
+        val obj = JSONObject(jsonText)
+        val code = obj.getString("code")
+        return PutIoOobCode(code = code, verificationUrl = "$PUTIO_LINK_URL_PREFIX$code")
+    }
+
+    fun parsePutIoAccountInfo(jsonText: String): PutIoAccountInfo {
+        val info = JSONObject(jsonText).getJSONObject("info")
+        val disk = info.optJSONObject("disk")
+        return PutIoAccountInfo(
+            username = info.optString("username"),
+            email = info.optString("mail"),
+            diskSizeBytes = disk?.optLong("size", 0L) ?: 0L,
+            diskUsedBytes = disk?.optLong("used", 0L) ?: 0L,
+        )
+    }
+
+    fun parsePutIoFiles(jsonText: String): List<PutIoFileItem> {
+        val arr = JSONObject(jsonText).optJSONArray("files") ?: return emptyList()
+        val out = mutableListOf<PutIoFileItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val ctype = obj.optString("content_type")
+            val screenshot = obj.optString("screenshot").takeIf { it.isNotBlank() && it != "null" }
+            out.add(
+                PutIoFileItem(
+                    id = obj.getLong("id"),
+                    name = obj.optString("name"),
+                    contentType = ctype,
+                    sizeBytes = obj.optLong("size", 0L),
+                    isFolder = ctype.equals("application/x-directory", ignoreCase = true) ||
+                        obj.optString("file_type").equals("FOLDER", ignoreCase = true),
+                    parentId = obj.optLong("parent_id", 0L),
+                    screenshotUrl = screenshot,
+                ),
+            )
+        }
+        return out
+    }
+
     fun parseTraktToken(jsonText: String): TraktToken {
         val obj = JSONObject(jsonText)
         return TraktToken(
@@ -321,6 +445,15 @@ class TmdbApiClient(
         okHttpClient.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw IOException("TMDB details HTTP ${res.code}")
             return MetadataJsonParsers.parseTmdbDetails(res.body?.string().orEmpty(), isSeries)
+        }
+    }
+
+    fun fetchCollection(apiKey: String, collectionId: Int, language: String = "en-US"): TmdbCollection {
+        val url = "$baseUrl/collection/$collectionId?api_key=$apiKey&language=$language"
+        val req = Request.Builder().url(url).header("Accept", "application/json").build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("TMDB collection HTTP ${res.code}")
+            return MetadataJsonParsers.parseTmdbCollection(res.body?.string().orEmpty())
         }
     }
 }
@@ -398,6 +531,40 @@ class OpenSubtitlesApiClient(
                 ?: throw IOException("OpenSubtitles response missing download link")
         }
     }
+
+    fun login(apiKey: String, username: String, password: String): String {
+        val body = JSONObject()
+            .put("username", username.trim())
+            .put("password", password)
+            .toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val req = Request.Builder()
+            .url("$baseUrl/login")
+            .header("Api-Key", apiKey)
+            .header("User-Agent", CLIENT_USER_AGENT)
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("OpenSubtitles login HTTP ${res.code}")
+            return JSONObject(res.body?.string().orEmpty()).optString("token")
+                .takeIf { it.isNotBlank() }
+                ?: throw IOException("OpenSubtitles login response missing token")
+        }
+    }
+
+    fun fetchLanguages(apiKey: String): List<OpenSubtitlesLanguage> {
+        val req = Request.Builder()
+            .url("$baseUrl/infos/languages")
+            .header("Api-Key", apiKey)
+            .header("User-Agent", CLIENT_USER_AGENT)
+            .header("Accept", "application/json")
+            .build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("OpenSubtitles languages HTTP ${res.code}")
+            return MetadataJsonParsers.parseOpenSubtitlesLanguages(res.body?.string().orEmpty())
+        }
+    }
 }
 
 class TraktApiClient(
@@ -472,4 +639,57 @@ class TraktApiClient(
             if (!res.isSuccessful) throw IOException("Trakt $path HTTP ${res.code}")
         }
     }
+}
+
+
+class PutIoApiClient(
+    private val okHttpClient: OkHttpClient,
+    private val baseUrl: String = PUTIO_BASE,
+) {
+    fun requestOobCode(appId: String): PutIoOobCode {
+        val url = "$baseUrl/oauth2/oob/code?app_id=${URLEncoder.encode(appId.trim(), "UTF-8")}"
+        val req = Request.Builder().url(url).header("Accept", "application/json").build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("Put.io OOB code HTTP ${res.code}")
+            return MetadataJsonParsers.parsePutIoOobCode(res.body?.string().orEmpty())
+        }
+    }
+
+    fun pollOobToken(code: String): String? {
+        val url = "$baseUrl/oauth2/oob/code/${URLEncoder.encode(code.trim(), "UTF-8")}"
+        val req = Request.Builder().url(url).header("Accept", "application/json").build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (res.code == 404 || res.code == 400) return null
+            if (!res.isSuccessful) throw IOException("Put.io poll HTTP ${res.code}")
+            val token = JSONObject(res.body?.string().orEmpty()).optString("oauth_token")
+            return token.takeIf { it.isNotBlank() && it != "null" }
+        }
+    }
+
+    fun fetchAccountInfo(oauthToken: String): PutIoAccountInfo {
+        val req = Request.Builder()
+            .url("$baseUrl/account/info")
+            .header("Authorization", "Bearer $oauthToken")
+            .header("Accept", "application/json")
+            .build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("Put.io account HTTP ${res.code}")
+            return MetadataJsonParsers.parsePutIoAccountInfo(res.body?.string().orEmpty())
+        }
+    }
+
+    fun listFiles(oauthToken: String, parentId: Long = 0L): List<PutIoFileItem> {
+        val req = Request.Builder()
+            .url("$baseUrl/files/list?parent_id=$parentId")
+            .header("Authorization", "Bearer $oauthToken")
+            .header("Accept", "application/json")
+            .build()
+        okHttpClient.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IOException("Put.io files HTTP ${res.code}")
+            return MetadataJsonParsers.parsePutIoFiles(res.body?.string().orEmpty())
+        }
+    }
+
+    fun buildStreamUrl(fileId: Long, oauthToken: String): String =
+        "$baseUrl/files/$fileId/stream?oauth_token=${URLEncoder.encode(oauthToken, "UTF-8")}"
 }

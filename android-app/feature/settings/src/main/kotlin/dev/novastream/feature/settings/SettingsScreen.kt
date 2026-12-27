@@ -68,7 +68,11 @@ import dev.novastream.core.model.AppTheme
 import dev.novastream.core.model.CategoryMediaType
 import dev.novastream.core.model.HomeTabId
 import dev.novastream.core.model.MediaDetailsStylePreference
+import dev.novastream.core.model.AccountRefreshFrequency
+import dev.novastream.core.model.AudioChannelsMode
 import dev.novastream.core.model.MediaSortOrder
+import dev.novastream.core.model.MpvHwdecMode
+import dev.novastream.core.model.ParentalRatingLevel
 import dev.novastream.data.metadata.TraktDeviceCode
 import dev.novastream.core.player.api.ExternalPlayerLauncher
 import dev.novastream.data.accounts.AccountRepository
@@ -138,6 +142,7 @@ fun SettingsScreen(
     var traktDeviceCode by remember { mutableStateOf<TraktDeviceCode?>(null) }
     var traktAuthMsg by remember { mutableStateOf<String?>(null) }
     var showTraktDialog by remember { mutableStateOf(false) }
+    var showClearWatchStatesDialog by remember { mutableStateOf(false) }
     val traktWaitingMsg = stringResource(DsR.string.settings_trakt_waiting)
     val traktConnectedMsg = stringResource(DsR.string.settings_trakt_connected)
     LaunchedEffect(Unit) {
@@ -612,6 +617,76 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    Text(stringResource(DsR.string.settings_live_categories_sort), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MediaSortOrder.entries.forEach { order ->
+                            ChillioGlassPill(label = order.name.replace('_', ' '), selected = prefs.liveCategoriesSortOrder == order) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(liveCategoriesSortOrder = order) } }
+                            }
+                        }
+                    }
+                    Text(stringResource(DsR.string.settings_live_channels_sort), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MediaSortOrder.entries.forEach { order ->
+                            ChillioGlassPill(label = order.name.replace('_', ' '), selected = prefs.liveChannelsSortOrder == order) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(liveChannelsSortOrder = order) } }
+                            }
+                        }
+                    }
+                    SettingSwitchRow(stringResource(DsR.string.settings_live_naming_cleanups), prefs.liveNamingCleanupsEnabled) { v ->
+                        scope.launch { profileRepository.updatePreferences { it.copy(liveNamingCleanupsEnabled = v) } }
+                    }
+                    SettingSwitchRow(stringResource(DsR.string.settings_live_naming_emojis), prefs.liveNamingEmojisEnabled) { v ->
+                        scope.launch { profileRepository.updatePreferences { it.copy(liveNamingEmojisEnabled = v) } }
+                    }
+                    Text(stringResource(DsR.string.settings_parental_max_rating), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ParentalRatingLevel.entries.forEach { level ->
+                            ChillioGlassPill(label = level.name.replace('_', ' '), selected = prefs.maxParentalRating == level) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(maxParentalRating = level) } }
+                            }
+                        }
+                    }
+                    Text(stringResource(DsR.string.settings_account_refresh_freq), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AccountRefreshFrequency.entries.forEach { freq ->
+                            ChillioGlassPill(label = freq.name.replace('_', ' '), selected = prefs.accountRefreshFrequency == freq) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(accountRefreshFrequency = freq) } }
+                            }
+                        }
+                    }
+                    Text(stringResource(DsR.string.settings_mpv_hwdec), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MpvHwdecMode.entries.forEach { mode ->
+                            ChillioGlassPill(label = mode.name, selected = prefs.player.mpvHwdec == mode) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(mpvHwdec = mode)) } }
+                            }
+                        }
+                    }
+                    SettingSwitchRow(stringResource(DsR.string.settings_mpv_deinterlace), prefs.player.mpvDeinterlace) { v ->
+                        scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(mpvDeinterlace = v)) } }
+                    }
+                    SettingSwitchRow(stringResource(DsR.string.settings_mpv_tone_mapping), prefs.player.mpvToneMapping) { v ->
+                        scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(mpvToneMapping = v)) } }
+                    }
+                    SettingSwitchRow(stringResource(DsR.string.settings_tunneled_playback), prefs.player.tunneledPlayback) { v ->
+                        scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(tunneledPlayback = v)) } }
+                    }
+                    Text(stringResource(DsR.string.settings_audio_channels), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
+                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AudioChannelsMode.entries.forEach { chMode ->
+                            ChillioGlassPill(label = chMode.name.replace('_', ' '), selected = prefs.player.audioChannels == chMode) {
+                                scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(audioChannels = chMode)) } }
+                            }
+                        }
+                    }
+                    SettingSwitchRow(stringResource(DsR.string.settings_audio_spdif), prefs.player.audioSpdifPassthrough) { v ->
+                        scope.launch { profileRepository.updatePreferences { it.copy(player = it.player.copy(audioSpdifPassthrough = v)) } }
+                    }
+                    ChillioOutlinedButton(
+                        text = stringResource(DsR.string.settings_delete_all_watch_states),
+                        onClick = { showClearWatchStatesDialog = true },
+                    )
                     Spacer(Modifier.height(4.dp))
                     Text(stringResource(DsR.string.settings_external_player), color = extended.mutedText, style = MaterialTheme.typography.labelLarge)
                     Row(
@@ -967,5 +1042,29 @@ private fun SettingSwitchRow(label: String, checked: Boolean, onChange: (Boolean
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+    if (showClearWatchStatesDialog) {
+        val clearedMsg = stringResource(DsR.string.settings_watch_states_cleared)
+        AlertDialog(
+            onDismissRequest = { showClearWatchStatesDialog = false },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.settings_delete_all_watch_states), color = Color.White) },
+            text = { Text(stringResource(DsR.string.settings_delete_all_watch_states_confirm), color = extended.mutedText) },
+            confirmButton = {
+                ChillioPrimaryButton(
+                    text = stringResource(DsR.string.action_delete),
+                    onClick = {
+                        scope.launch {
+                            metadataRepository.clearAllWatchStates()
+                            showClearWatchStatesDialog = false
+                            statusBanner = clearedMsg
+                        }
+                    },
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearWatchStatesDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
+            },
+        )
     }
 }

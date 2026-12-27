@@ -266,6 +266,45 @@ class MetadataRepository(
         }
     }
 
+    suspend fun fetchTmdbCollection(collectionId: Int, language: String = "en-US"): AppResult<TmdbCollection> = withContext(dispatchers.io) {
+        val key = secretStore.getSecret("meta_key_tmdb")
+        if (key.isNullOrBlank()) return@withContext AppResult.Error("TMDB API key not configured")
+        try {
+            AppResult.Success(tmdbClient.fetchCollection(key, collectionId, language))
+        } catch (e: Exception) {
+            SafeLogger.w("MetadataRepo", "TMDB collection fetch failed", e)
+            AppResult.Error(e.message ?: "TMDB collection fetch failed", e)
+        }
+    }
+
+    suspend fun loginOpenSubtitles(username: String, password: String): AppResult<Boolean> = withContext(dispatchers.io) {
+        val key = secretStore.getSecret("meta_key_opensubtitles")
+        if (key.isNullOrBlank()) return@withContext AppResult.Error("OpenSubtitles API key not configured")
+        try {
+            val token = openSubtitlesClient.login(key, username, password)
+            secretStore.putSecret("opensubtitles_jwt_token", token)
+            AppResult.Success(true)
+        } catch (e: Exception) {
+            SafeLogger.w("MetadataRepo", "OpenSubtitles login failed", e)
+            AppResult.Error(e.message ?: "OpenSubtitles login failed", e)
+        }
+    }
+
+    suspend fun fetchOpenSubtitlesLanguages(): AppResult<List<OpenSubtitlesLanguage>> = withContext(dispatchers.io) {
+        val key = secretStore.getSecret("meta_key_opensubtitles")
+        if (key.isNullOrBlank()) return@withContext AppResult.Error("OpenSubtitles API key not configured")
+        try {
+            AppResult.Success(openSubtitlesClient.fetchLanguages(key))
+        } catch (e: Exception) {
+            SafeLogger.w("MetadataRepo", "OpenSubtitles languages fetch failed", e)
+            AppResult.Error(e.message ?: "OpenSubtitles languages fetch failed", e)
+        }
+    }
+
+    suspend fun clearAllWatchStates() = withContext(dispatchers.io) {
+        prefsStore.updateWatchStates { emptyList() }
+    }
+
     suspend fun exportBackupJson(): String = withContext(dispatchers.io) {
         val profiles = prefsStore.profiles.first()
         json.encodeToString(

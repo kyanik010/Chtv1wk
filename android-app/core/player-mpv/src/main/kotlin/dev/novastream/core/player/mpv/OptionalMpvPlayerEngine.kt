@@ -183,6 +183,19 @@ class OptionalMpvPlayerEngine(
         }
     }
 
+    fun applyAdvancedPreferences(prefs: dev.novastream.core.model.PlayerPreferences) {
+        if (!initialized) return
+        MPVLib.setPropertyString("hwdec", prefs.mpvHwdec.mpvOption)
+        MPVLib.setPropertyBoolean("deinterlace", prefs.mpvDeinterlace)
+        MPVLib.setPropertyString("tone-mapping", if (prefs.mpvToneMapping) "auto" else "clip")
+        MPVLib.setPropertyString("audio-channels", prefs.audioChannels.mpvOption)
+        if (prefs.audioSpdifPassthrough) {
+            MPVLib.setPropertyString("audio-spdif", "ac3,eac3,dts,dts-hd,truehd")
+        } else {
+            MPVLib.setPropertyString("audio-spdif", "")
+        }
+    }
+
     override fun setAspectRatio(mode: AspectRatioMode) {
         if (initialized) {
             val ratio = when (mode) {

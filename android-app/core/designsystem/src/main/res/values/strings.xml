@@ -301,4 +301,19 @@
     <string name="player_audio_delay">Audio Delay: %1$d ms</string>
     <string name="player_subtitle_loaded">Online subtitle loaded</string>
     <string name="home_providers_title">Streaming Services</string>
+    <string name="settings_live_categories_sort">Live Categories Sort</string>
+    <string name="settings_live_channels_sort">Live Channels Sort</string>
+    <string name="settings_live_naming_cleanups">Live Naming Cleanups</string>
+    <string name="settings_live_naming_emojis">Keep Channel Emojis</string>
+    <string name="settings_parental_max_rating">Parental Max Rating</string>
+    <string name="settings_account_refresh_freq">Account Refresh Frequency</string>
+    <string name="settings_mpv_hwdec">MPV Hardware Decoding</string>
+    <string name="settings_mpv_deinterlace">MPV Deinterlacing</string>
+    <string name="settings_mpv_tone_mapping">HDR Tone Mapping</string>
+    <string name="settings_tunneled_playback">Tunneled Playback (TV)</string>
+    <string name="settings_audio_channels">Audio Channels</string>
+    <string name="settings_audio_spdif">Audio Passthrough (SPDIF)</string>
+    <string name="settings_delete_all_watch_states">Delete All Watch States</string>
+    <string name="settings_delete_all_watch_states_confirm">This removes all continue-watching progress across profiles.</string>
+    <string name="settings_watch_states_cleared">Watch history cleared</string>
 </resources>

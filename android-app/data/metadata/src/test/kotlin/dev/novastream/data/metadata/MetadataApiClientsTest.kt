@@ -124,4 +124,40 @@ class MetadataApiClientsTest {
         assertTrue(decoded.preferences.mdbListEnabled)
         assertNotNull(decoded.watchStates[0].itemKey)
     }
+
+    @Test
+    fun parsesTmdbCollectionAndOpenSubtitlesLanguages() {
+        val collectionJson = """
+            {"id":10,"name":"Star Wars Collection","overview":"Saga","poster_path":"/sw.jpg","parts":[
+              {"id":11,"title":"A New Hope","poster_path":"/anh.jpg","release_date":"1977-05-25","vote_average":8.2}
+            ]}
+        """.trimIndent()
+        val collection = MetadataJsonParsers.parseTmdbCollection(collectionJson)
+        assertEquals(10, collection.id)
+        assertEquals(1, collection.parts.size)
+        assertEquals("1977", collection.parts[0].year)
+
+        val langsJson = """{"data":[{"language_code":"ar","language_name":"Arabic"},{"language_code":"en","language_name":"English"}]}"""
+        val langs = MetadataJsonParsers.parseOpenSubtitlesLanguages(langsJson)
+        assertEquals(2, langs.size)
+        assertEquals("ar", langs[0].code)
+    }
+
+    @Test
+    fun parsesPutIoOobAccountAndFiles() {
+        val oob = MetadataJsonParsers.parsePutIoOobCode("""{"code":"ABCD12"}""")
+        assertEquals("https://put.io/link?code=ABCD12", oob.verificationUrl)
+
+        val account = MetadataJsonParsers.parsePutIoAccountInfo(
+            """{"info":{"username":"demo","mail":"d@example.com","disk":{"size":1000,"used":250}}}""",
+        )
+        assertEquals("demo", account.username)
+        assertEquals(250L, account.diskUsedBytes)
+
+        val files = MetadataJsonParsers.parsePutIoFiles(
+            """{"files":[{"id":7,"name":"Movies","content_type":"application/x-directory","size":0,"parent_id":0}]}""",
+        )
+        assertEquals(1, files.size)
+        assertEquals(true, files[0].isFolder)
+    }
 }

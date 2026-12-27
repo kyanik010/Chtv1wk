@@ -51,7 +51,9 @@ import dev.novastream.core.designsystem.ChillioSectionHeader
 import dev.novastream.core.designsystem.EmptyStateView
 import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
+import dev.novastream.core.common.LiveChannelNameFormatter
 import dev.novastream.core.model.AppPreferences
+import dev.novastream.core.model.MediaSortOrder
 import dev.novastream.core.model.CategoryMediaType
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
@@ -74,8 +76,12 @@ fun LiveScreen(
     val extended = LocalChillioExtendedColors.current
     val prefs by profileRepository.preferences.collectAsState(initial = AppPreferences())
     val rawCategories by accountRepository.observeCategories(CategoryMediaType.LIVE).collectAsState(initial = emptyList())
-    val categories = remember(rawCategories, prefs.hiddenCategoryIds) {
-        rawCategories.filter { cat -> "live_${cat.serverId}_${cat.id}" !in prefs.hiddenCategoryIds }
+    val categories = remember(rawCategories, prefs.hiddenCategoryIds, prefs.liveCategoriesSortOrder) {
+        val visible = rawCategories.filter { cat -> "live_${cat.serverId}_${cat.id}" !in prefs.hiddenCategoryIds }
+        when (prefs.liveCategoriesSortOrder) {
+            MediaSortOrder.ALPHABETICAL -> visible.sortedBy { it.name.lowercase() }
+            else -> visible.sortedBy { it.displayOrder }
+        }
     }
     val favorites by profileRepository.favorites.collectAsState(initial = emptyList())
 
@@ -85,9 +91,14 @@ fun LiveScreen(
 
     val rawChannels by accountRepository.observeLiveChannels(selectedCategory, prefs.hideAdultContent).collectAsState(initial = emptyList())
     val favKeys = remember(favorites) { favorites.filter { it.itemType == MediaItemType.LIVE }.map { it.itemKey }.toSet() }
-    val channels = remember(rawChannels, onlyFavorites, favKeys, prefs.hiddenCategoryIds) {
+    val channels = remember(rawChannels, onlyFavorites, favKeys, prefs.hiddenCategoryIds, prefs.liveChannelsSortOrder) {
         val visible = rawChannels.filter { ch -> "live_${ch.serverId}_${ch.categoryId}" !in prefs.hiddenCategoryIds }
-        if (onlyFavorites) visible.filter { "live_${it.serverId}_${it.id}" in favKeys } else visible
+        val filtered = if (onlyFavorites) visible.filter { "live_${it.serverId}_${it.id}" in favKeys } else visible
+        when (prefs.liveChannelsSortOrder) {
+            MediaSortOrder.ALPHABETICAL -> filtered.sortedBy { it.name.lowercase() }
+            MediaSortOrder.DATE_ADDED -> filtered.sortedByDescending { it.addedEpochMs }
+            else -> filtered.sortedBy { it.displayOrder }
+        }
     }
 
     // BackHandler toggles drawer like Chillio ("LiveScreen navigate to drawer")
@@ -185,10 +196,17 @@ fun LiveScreen(
                     ) {
                         items(channels, key = { "${it.serverId}_${it.id}" }) { ch ->
                             val itemKey = "live_${ch.serverId}_${ch.id}"
+                            val displayName = remember(ch.name, prefs.liveNamingCleanupsEnabled, prefs.liveNamingEmojisEnabled) {
+                                LiveChannelNameFormatter.format(
+                                    ch.name,
+                                    cleanupEnabled = prefs.liveNamingCleanupsEnabled,
+                                    keepEmojis = prefs.liveNamingEmojisEnabled,
+                                )
+                            }
                             val isFav = itemKey in favKeys
                             ChillioFocusCard(
                                 onClick = {
-                                    onPlay(PlaybackRequest(itemKey, MediaItemType.LIVE, ch.name, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId))
+                                    onPlay(PlaybackRequest(itemKey, MediaItemType.LIVE, displayName, url = ch.playbackUrl, posterUrl = ch.logoUrl, isLive = true, serverId = ch.serverId))
                                 },
                                 contentPadding = 8.dp,
                             ) {
@@ -219,7 +237,7 @@ fun LiveScreen(
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                         Text(
-                                            text = ch.name,
+                                            text = displayName,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = Color.White,
                                             maxLines = 1,

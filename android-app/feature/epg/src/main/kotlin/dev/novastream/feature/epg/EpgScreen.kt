@@ -50,6 +50,7 @@ import dev.novastream.core.designsystem.LocalChillioExtendedColors
 import dev.novastream.core.designsystem.R as DsR
 import dev.novastream.core.designsystem.adaptiveLandscapePadding
 import dev.novastream.core.model.EpgChannel
+import dev.novastream.core.common.EpgRelativeTimeFormatter
 import dev.novastream.core.model.EpgProgram
 import dev.novastream.core.model.MediaItemType
 import dev.novastream.core.model.PlaybackRequest
@@ -144,7 +145,7 @@ fun EpgScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "${ch.displayNames.firstOrNull() ?: ch.channelId}  •  ${timeFmt.format(Date(prog.startEpochMs))} – ${timeFmt.format(Date(prog.endEpochMs))}",
+                            text = "${ch.displayNames.firstOrNull() ?: ch.channelId}  •  ${timeFmt.format(Date(prog.startEpochMs))} – ${timeFmt.format(Date(prog.endEpochMs))}  •  ${EpgRelativeTimeFormatter.formatEnglish(prog.startEpochMs, prog.endEpochMs, System.currentTimeMillis())}",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )

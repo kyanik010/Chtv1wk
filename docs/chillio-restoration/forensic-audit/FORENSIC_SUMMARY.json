@@ -1,0 +1,670 @@
+{
+  "dex_files": [
+    {
+      "file": "classes.dex",
+      "magic": "dex\n037",
+      "bytes": 11073164,
+      "header_file_size": 11073164,
+      "strings": 52443,
+      "types": 14549,
+      "protos": 16694,
+      "fields": 42272,
+      "methods": 65536,
+      "class_defs": 11804,
+      "obfuscated_default_pkg_classes": 9031,
+      "top_packages": [
+        [
+          "com/revenuecat",
+          2317
+        ],
+        [
+          "com/google",
+          333
+        ],
+        [
+          "android/support",
+          22
+        ],
+        [
+          "androidx/work",
+          20
+        ],
+        [
+          "androidx/media",
+          9
+        ],
+        [
+          "app/lumoslabs",
+          9
+        ],
+        [
+          "androidx/core",
+          7
+        ],
+        [
+          "androidx/window",
+          6
+        ],
+        [
+          "android/view",
+          5
+        ],
+        [
+          "androidx/appcompat",
+          5
+        ],
+        [
+          "android/media",
+          4
+        ],
+        [
+          "androidx/media3",
+          4
+        ],
+        [
+          "android/app",
+          3
+        ],
+        [
+          "androidx/recyclerview",
+          3
+        ],
+        [
+          "com/android",
+          3
+        ]
+      ]
+    },
+    {
+      "file": "classes2.dex",
+      "magic": "dex\n037",
+      "bytes": 191672,
+      "header_file_size": 191672,
+      "strings": 1059,
+      "types": 240,
+      "protos": 407,
+      "fields": 427,
+      "methods": 1359,
+      "class_defs": 133,
+      "obfuscated_default_pkg_classes": 0,
+      "top_packages": [
+        [
+          "j$/time",
+          129
+        ],
+        [
+          "j$/util",
+          4
+        ]
+      ]
+    },
+    {
+      "file": "classes3.dex",
+      "magic": "dex\n037",
+      "bytes": 1457388,
+      "header_file_size": 1457388,
+      "strings": 10250,
+      "types": 3855,
+      "protos": 3596,
+      "fields": 6104,
+      "methods": 11301,
+      "class_defs": 1707,
+      "obfuscated_default_pkg_classes": 1447,
+      "top_packages": [
+        [
+          "com/revenuecat",
+          167
+        ],
+        [
+          "ru/solrudev",
+          63
+        ],
+        [
+          "org/apache",
+          20
+        ],
+        [
+          "is/xyz",
+          5
+        ],
+        [
+          "kotlin/jvm",
+          1
+        ],
+        [
+          "app/lumoslabs",
+          1
+        ],
+        [
+          "com/google",
+          1
+        ],
+        [
+          "io/ktor",
+          1
+        ],
+        [
+          "okhttp3/internal",
+          1
+        ]
+      ]
+    }
+  ],
+  "dex_totals": {
+    "bytes": 12722224,
+    "strings": 63752,
+    "types": 18644,
+    "protos": 20697,
+    "fields": 48803,
+    "methods": 78196,
+    "class_defs": 13644,
+    "obfuscated_default_pkg_classes": 10478
+  },
+  "native_so_files": [
+    {
+      "path": "lib/arm64-v8a/libandroidx.graphics.path.so",
+      "size_bytes": 10096,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/arm64-v8a/libavcodec.so",
+      "size_bytes": 12145880,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libavdevice.so",
+      "size_bytes": 9216,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libavfilter.so",
+      "size_bytes": 4267752,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libavformat.so",
+      "size_bytes": 2871232,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libavutil.so",
+      "size_bytes": 731984,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libc++_shared.so",
+      "size_bytes": 9290184,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libdatastore_shared_counter.so",
+      "size_bytes": 7112,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 4,
+      "jni_exports_sample": [
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeCreateSharedCounter",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeIncrementAndGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeTruncateFile"
+      ],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/arm64-v8a/libmpv.so",
+      "size_bytes": 5776816,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libplayer.so",
+      "size_bytes": 22240,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 17,
+      "jni_exports_sample": [
+        "Java_is_xyz_mpv_MPVLib_attachSurface",
+        "Java_is_xyz_mpv_MPVLib_command",
+        "Java_is_xyz_mpv_MPVLib_create",
+        "Java_is_xyz_mpv_MPVLib_destroy",
+        "Java_is_xyz_mpv_MPVLib_detachSurface",
+        "Java_is_xyz_mpv_MPVLib_getPropertyBoolean"
+      ],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libswresample.so",
+      "size_bytes": 96696,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/arm64-v8a/libswscale.so",
+      "size_bytes": 1121816,
+      "elf_class": "ELF64",
+      "e_machine": 183,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libandroidx.graphics.path.so",
+      "size_bytes": 7252,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/armeabi-v7a/libavcodec.so",
+      "size_bytes": 11644380,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libavdevice.so",
+      "size_bytes": 7136,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libavfilter.so",
+      "size_bytes": 3451088,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libavformat.so",
+      "size_bytes": 2661388,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libavutil.so",
+      "size_bytes": 649704,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libc++_shared.so",
+      "size_bytes": 7422084,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x1000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libdatastore_shared_counter.so",
+      "size_bytes": 4416,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 4,
+      "jni_exports_sample": [
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeCreateSharedCounter",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeIncrementAndGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeTruncateFile"
+      ],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/armeabi-v7a/libmpv.so",
+      "size_bytes": 5214320,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libplayer.so",
+      "size_bytes": 16020,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x1000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 17,
+      "jni_exports_sample": [
+        "Java_is_xyz_mpv_MPVLib_attachSurface",
+        "Java_is_xyz_mpv_MPVLib_command",
+        "Java_is_xyz_mpv_MPVLib_create",
+        "Java_is_xyz_mpv_MPVLib_destroy",
+        "Java_is_xyz_mpv_MPVLib_detachSurface",
+        "Java_is_xyz_mpv_MPVLib_getPropertyBoolean"
+      ],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libswresample.so",
+      "size_bytes": 90104,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/armeabi-v7a/libswscale.so",
+      "size_bytes": 776636,
+      "elf_class": "ELF32",
+      "e_machine": 40,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang version 21.0.0 (h"
+    },
+    {
+      "path": "lib/x86/libandroidx.graphics.path.so",
+      "size_bytes": 9284,
+      "elf_class": "ELF32",
+      "e_machine": 3,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/x86/libdatastore_shared_counter.so",
+      "size_bytes": 5148,
+      "elf_class": "ELF32",
+      "e_machine": 3,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 4,
+      "jni_exports_sample": [
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeCreateSharedCounter",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeIncrementAndGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeTruncateFile"
+      ],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/x86_64/libandroidx.graphics.path.so",
+      "size_bytes": 10760,
+      "elf_class": "ELF64",
+      "e_machine": 62,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 0,
+      "jni_exports_sample": [],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    },
+    {
+      "path": "lib/x86_64/libdatastore_shared_counter.so",
+      "size_bytes": 6224,
+      "elf_class": "ELF64",
+      "e_machine": 62,
+      "min_pt_load_align": "0x4000",
+      "page_16kb_ok": true,
+      "jni_exports_count": 4,
+      "jni_exports_sample": [
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeCreateSharedCounter",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeIncrementAndGetCounterValue",
+        "Java_androidx_datastore_core_NativeSharedCounter_nativeTruncateFile"
+      ],
+      "ndk_compiler": "Android (9352603, based on r450784d1) clang version 14.0.7 (https://android.googlesour"
+    }
+  ],
+  "unmatched_custom_png_count": 32,
+  "unmatched_custom_png": [
+    {
+      "path": "res/3h.png",
+      "resource_name": "drawable/media_provider_paramount",
+      "size_bytes": 2868
+    },
+    {
+      "path": "res/3p.png",
+      "resource_name": "drawable/account_xtream",
+      "size_bytes": 7946
+    },
+    {
+      "path": "res/8k.png",
+      "resource_name": "drawable/media_provider_netflix",
+      "size_bytes": 7848
+    },
+    {
+      "path": "res/9m.png",
+      "resource_name": "drawable/media_provider_hbo",
+      "size_bytes": 93528
+    },
+    {
+      "path": "res/Co.png",
+      "resource_name": "drawable/media_provider_disney",
+      "size_bytes": 13395
+    },
+    {
+      "path": "res/Fc.png",
+      "resource_name": "drawable/media_provider_peacock",
+      "size_bytes": 1895
+    },
+    {
+      "path": "res/GB.png",
+      "resource_name": "drawable/account_ftp",
+      "size_bytes": 7380
+    },
+    {
+      "path": "res/Gq.png",
+      "resource_name": "drawable/media_provider_showtime",
+      "size_bytes": 1689
+    },
+    {
+      "path": "res/Hn.png",
+      "resource_name": "drawable/chillio_logo",
+      "size_bytes": 14654
+    },
+    {
+      "path": "res/Kz.png",
+      "resource_name": "drawable/media_provider_watchit",
+      "size_bytes": 24665
+    },
+    {
+      "path": "res/LX.png",
+      "resource_name": "drawable/account_clp",
+      "size_bytes": 1340
+    },
+    {
+      "path": "res/TW.png",
+      "resource_name": "drawable/account_dav",
+      "size_bytes": 6780
+    },
+    {
+      "path": "res/X3.png",
+      "resource_name": "drawable/media_provider_shahid",
+      "size_bytes": 1308
+    },
+    {
+      "path": "res/_P.png",
+      "resource_name": "drawable/account_putio",
+      "size_bytes": 8875
+    },
+    {
+      "path": "res/_z.png",
+      "resource_name": "drawable/media_provider_peacock",
+      "size_bytes": 3482
+    },
+    {
+      "path": "res/aI.png",
+      "resource_name": "drawable/account_ftp",
+      "size_bytes": 4896
+    },
+    {
+      "path": "res/aa.png",
+      "resource_name": "drawable/media_provider_paramount",
+      "size_bytes": 5889
+    },
+    {
+      "path": "res/bL.png",
+      "resource_name": "drawable/account_dav",
+      "size_bytes": 10418
+    },
+    {
+      "path": "res/bg.png",
+      "resource_name": "drawable/account_m3u",
+      "size_bytes": 5976
+    },
+    {
+      "path": "res/cQ.png",
+      "resource_name": "drawable/account_m3u",
+      "size_bytes": 9173
+    },
+    {
+      "path": "res/e0.png",
+      "resource_name": "drawable/account_clp",
+      "size_bytes": 7322
+    },
+    {
+      "path": "res/hC.png",
+      "resource_name": "drawable/media_provider_hbo",
+      "size_bytes": 30653
+    },
+    {
+      "path": "res/hW.png",
+      "resource_name": "drawable/media_provider_prime",
+      "size_bytes": 1855
+    },
+    {
+      "path": "res/jK.png",
+      "resource_name": "drawable/media_provider_apple",
+      "size_bytes": 1095
+    },
+    {
+      "path": "res/jr.png",
+      "resource_name": "drawable/media_provider_hulu",
+      "size_bytes": 728
+    },
+    {
+      "path": "res/lh.png",
+      "resource_name": "drawable/media_provider_watchit",
+      "size_bytes": 8686
+    },
+    {
+      "path": "res/lq.png",
+      "resource_name": "drawable/media_provider_netflix",
+      "size_bytes": 3529
+    },
+    {
+      "path": "res/mb.png",
+      "resource_name": "drawable/media_provider_disney",
+      "size_bytes": 5516
+    },
+    {
+      "path": "res/n6.png",
+      "resource_name": "drawable/media_provider_showtime",
+      "size_bytes": 3266
+    },
+    {
+      "path": "res/vF.png",
+      "resource_name": "drawable/media_provider_shahid",
+      "size_bytes": 2292
+    },
+    {
+      "path": "res/vF1.png",
+      "resource_name": "drawable/media_provider_prime",
+      "size_bytes": 3539
+    },
+    {
+      "path": "res/yG.png",
+      "resource_name": "drawable/chillio_logo",
+      "size_bytes": 14654
+    }
+  ]
+}
