@@ -204,69 +204,7 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(showUpdateDialog) {
-        if (showTraktDialog) {
-        AlertDialog(
-            onDismissRequest = { showTraktDialog = false },
-            containerColor = extended.cardElevated,
-            title = { Text(stringResource(DsR.string.settings_trakt), color = Color.White) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (traktConnected) {
-                        Text(traktConnectedMsg, color = extended.successGreen)
-                    } else {
-                        traktDeviceCode?.let { dc ->
-                            Text(
-                                stringResource(DsR.string.settings_trakt_code_instructions, dc.verificationUrl, dc.userCode),
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                    traktAuthMsg?.let { Text(it, color = extended.mutedText, style = MaterialTheme.typography.bodySmall) }
-                }
-            },
-            confirmButton = {
-                if (traktConnected) {
-                    ChillioOutlinedButton(
-                        text = stringResource(DsR.string.settings_trakt_disconnect),
-                        onClick = {
-                            scope.launch {
-                                metadataRepository.disconnectTrakt()
-                                traktConnected = false
-                                traktDeviceCode = null
-                                showTraktDialog = false
-                            }
-                        },
-                    )
-                } else {
-                    ChillioPrimaryButton(
-                        text = stringResource(DsR.string.settings_trakt_check_auth),
-                        onClick = {
-                            val code = traktDeviceCode?.deviceCode ?: return@ChillioPrimaryButton
-                            scope.launch {
-                                when (val res = metadataRepository.pollTraktDeviceToken(code)) {
-                                    is AppResult.Success -> {
-                                        if (res.data) {
-                                            traktConnected = true
-                                            traktAuthMsg = traktConnectedMsg
-                                        } else {
-                                            traktAuthMsg = traktWaitingMsg
-                                        }
-                                    }
-                                    is AppResult.Error -> traktAuthMsg = res.message
-                                    else -> Unit
-                                }
-                            }
-                        },
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTraktDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
-            },
-        )
-    }
-    if (showUpdateDialog) {
+        if (showUpdateDialog) {
             checkingUpdates = true
             updateStatusText = checkingUpdatesMsg
             val result = withContext(Dispatchers.IO) {
@@ -926,6 +864,68 @@ fun SettingsScreen(
         )
     }
 
+        if (showTraktDialog) {
+        AlertDialog(
+            onDismissRequest = { showTraktDialog = false },
+            containerColor = extended.cardElevated,
+            title = { Text(stringResource(DsR.string.settings_trakt), color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (traktConnected) {
+                        Text(traktConnectedMsg, color = extended.successGreen)
+                    } else {
+                        traktDeviceCode?.let { dc ->
+                            Text(
+                                stringResource(DsR.string.settings_trakt_code_instructions, dc.verificationUrl, dc.userCode),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    traktAuthMsg?.let { Text(it, color = extended.mutedText, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                if (traktConnected) {
+                    ChillioOutlinedButton(
+                        text = stringResource(DsR.string.settings_trakt_disconnect),
+                        onClick = {
+                            scope.launch {
+                                metadataRepository.disconnectTrakt()
+                                traktConnected = false
+                                traktDeviceCode = null
+                                showTraktDialog = false
+                            }
+                        },
+                    )
+                } else {
+                    ChillioPrimaryButton(
+                        text = stringResource(DsR.string.settings_trakt_check_auth),
+                        onClick = {
+                            val code = traktDeviceCode?.deviceCode ?: return@ChillioPrimaryButton
+                            scope.launch {
+                                when (val res = metadataRepository.pollTraktDeviceToken(code)) {
+                                    is AppResult.Success -> {
+                                        if (res.data) {
+                                            traktConnected = true
+                                            traktAuthMsg = traktConnectedMsg
+                                        } else {
+                                            traktAuthMsg = traktWaitingMsg
+                                        }
+                                    }
+                                    is AppResult.Error -> traktAuthMsg = res.message
+                                    else -> Unit
+                                }
+                            }
+                        },
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTraktDialog = false }) { Text(stringResource(DsR.string.action_close), color = Color.White) }
+            },
+        )
+    }
     if (showUpdateDialog) {
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
